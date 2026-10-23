@@ -1,3 +1,4 @@
+import copy
 import warnings
 warnings.filterwarnings("ignore")
 
@@ -22,10 +23,17 @@ from app.agent.prompts import (
 load_dotenv()
 logger = logging.getLogger(__name__)
 
+CHART_MORPH_PATTERN = re.compile(
+    r'^(?:switch\s+to|change\s+to|make\s+(?:this|it)\s+(?:a|an)?|show\s+as|display\s+as)\s+(bar|line|area|pie|metric_cards?|table)',
+    re.IGNORECASE
+)
+
+
 class KeyMetricModel(BaseModel):
     label: str = "Metric"
     value: str = ""
     trend: Optional[str] = "neutral"
+
 
 class ChartSpecModel(BaseModel):
     title: str = "Query Results Visualization"
@@ -37,6 +45,7 @@ class ChartSpecModel(BaseModel):
     executive_summary: str = "Query executed successfully and analyzed by OmniQuery AI."
     key_metrics: List[KeyMetricModel] = Field(default_factory=list)
     suggested_followups: List[str] = Field(default_factory=list)
+
 
 class AgentOrchestrator:
     def __init__(self):
@@ -123,6 +132,36 @@ class AgentOrchestrator:
     async def run_pipeline(self, user_query: str, session_id: Optional[str] = None) -> AsyncGenerator[Dict[str, Any], None]:
         """Multi-step agent loop yielding streaming SSE thought trace."""
         start_pipeline_time = time.perf_counter()
+
+        # Zero-Latency Conversational Chart Morphing Check
+        morph_match = CHART_MORPH_PATTERN.search(user_query.strip())
+        if morph_match and session_id and session_id in self.sessions and self.sessions[session_id]:
+            last_entry = self.sessions[session_id][-1]
+            last_payload = last_entry.get("payload") if isinstance(last_entry, dict) and "payload" in last_entry else (last_entry if isinstance(last_entry, dict) and "chart_spec" in last_entry else None)
+
+            if last_payload and "chart_spec" in last_payload:
+                target_chart = morph_match.group(1).lower()
+                if target_chart.startswith("metric_card"):
+                    target_chart = "metric_cards"
+
+                updated_payload = copy.deepcopy(last_payload)
+                updated_payload["chart_spec"]["chart_type"] = target_chart
+                updated_payload["user_query"] = user_query
+
+                if isinstance(last_entry, dict) and "payload" in last_entry:
+                    last_entry["payload"] = updated_payload
+
+                yield {
+                    "type": "step",
+                    "step": "visualization_synthesis",
+                    "status": "completed",
+                    "message": f"Morphed visualization to {target_chart.upper()}."
+                }
+                yield {
+                    "type": "complete",
+                    "payload": updated_payload
+                }
+                return
         
         # Step 1: Schema Introspection
         yield {
@@ -317,31 +356,34 @@ class AgentOrchestrator:
 
         total_pipeline_ms = round((time.perf_counter() - start_pipeline_time) * 1000, 2)
 
+        payload = {
+            "user_query": user_query,
+            "sql_query": current_sql,
+            "execution_time_ms": query_result["execution_time_ms"],
+            "total_pipeline_latency_ms": total_pipeline_ms,
+            "rows_scanned": query_result["rows_scanned"],
+            "total_rows": query_result["total_rows_returned"],
+            "columns": query_result["columns"],
+            "rows": query_result["rows"],
+            "chart_spec": chart_spec,
+            "database_mode": query_result["database_mode"],
+            "session_id": session_id
+        }
+
         if session_id:
             if session_id not in self.sessions:
                 self.sessions[session_id] = []
             self.sessions[session_id].append({
                 "query": user_query,
                 "sql": current_sql,
-                "summary": chart_spec.get("executive_summary", "")
+                "summary": chart_spec.get("executive_summary", "") if isinstance(chart_spec, dict) else "",
+                "payload": payload
             })
             self.sessions[session_id] = self.sessions[session_id][-10:]
 
         yield {
             "type": "complete",
-            "payload": {
-                "user_query": user_query,
-                "sql_query": current_sql,
-                "execution_time_ms": query_result["execution_time_ms"],
-                "total_pipeline_latency_ms": total_pipeline_ms,
-                "rows_scanned": query_result["rows_scanned"],
-                "total_rows": query_result["total_rows_returned"],
-                "columns": query_result["columns"],
-                "rows": query_result["rows"],
-                "chart_spec": chart_spec,
-                "database_mode": query_result["database_mode"],
-                "session_id": session_id
-            }
+            "payload": payload
         }
 
     def _generate_rule_based_sql(self, user_query: str, schema_summary: Dict[str, Any]) -> str:
@@ -437,5 +479,6 @@ class AgentOrchestrator:
                 "Show percentage of total distribution"
             ]
         }
+
 
 agent_orchestrator = AgentOrchestrator()

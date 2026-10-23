@@ -1,23 +1,32 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { 
   AlertCircle, 
   BarChart2, 
   Activity, 
   BrainCircuit, 
-  Upload,
-  CornerDownLeft,
-  RotateCcw
+  Upload, 
+  CornerDownLeft, 
+  RotateCcw 
 } from 'lucide-react';
 import { Sidebar } from './components/Sidebar';
 import { TopBar } from './components/TopBar';
 import { AgentTraceLog } from './components/AgentTraceLog';
 import { ResultsWorkbench } from './components/ResultsWorkbench';
+import { DashboardGrid } from './components/DashboardGrid';
 import { SettingsModal } from './components/SettingsModal';
 import { KeyboardShortcutsModal } from './components/KeyboardShortcutsModal';
 import { UploadDatasetModal } from './components/UploadDatasetModal';
 import { ToastContainer } from './components/Toast';
 import type { ToastMessage } from './components/Toast';
-import type { AgentStep, QueryResultPayload, HealthResponse, SchemaResponse, ThemeMode } from './types';
+import type { 
+  AgentStep, 
+  QueryResultPayload, 
+  HealthResponse, 
+  SchemaResponse, 
+  ThemeMode,
+  PinnedDashboardCard,
+  ActiveView
+} from './types';
 import { downloadCsv } from './utils';
 
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000/api').replace(/\/$/, '');
@@ -121,6 +130,25 @@ export const App: React.FC = () => {
     'Which countries have the highest number of churned customers?',
     'Show me total activity count and average session duration by event type.'
   ]);
+
+  // Executive Dashboard & Canvas Pinning State
+  const [activeView, setActiveView] = useState<ActiveView>('workbench');
+  const [pinnedCards, setPinnedCards] = useState<PinnedDashboardCard[]>(() => {
+    try {
+      const saved = localStorage.getItem('omniquery_pinned_cards_v1');
+      return saved ? JSON.parse(saved) : [];
+    } catch {
+      return [];
+    }
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('omniquery_pinned_cards_v1', JSON.stringify(pinnedCards));
+    } catch (e) {
+      console.warn('Failed to persist pinned cards:', e);
+    }
+  }, [pinnedCards]);
 
   // Theme & Sidebar State
   const [theme, setTheme] = useState<ThemeMode>(() => {
@@ -227,6 +255,7 @@ export const App: React.FC = () => {
     const q = (targetQuery || query).trim();
     if (!q || isStreaming) return;
 
+    setActiveView('workbench');
     setError(null);
     setSteps([]);
     setQueryResult(null);
@@ -307,11 +336,13 @@ export const App: React.FC = () => {
   };
 
   const handleSelectQuery = (selectedQuery: string) => {
+    setActiveView('workbench');
     setQuery(selectedQuery);
     handleRunQuery(selectedQuery);
   };
 
   const handleNewAnalysis = () => {
+    setActiveView('workbench');
     setQuery('');
     setQueryResult(null);
     setSteps([]);
@@ -319,6 +350,60 @@ export const App: React.FC = () => {
     setSessionId(`session_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`);
     inputRef.current?.focus();
   };
+
+  // Canvas Pinning & Drilldown Operations
+  const handlePinCard = useCallback((payload: QueryResultPayload) => {
+    setPinnedCards(prev => {
+      const cardTitle = payload.chart_spec.title || payload.user_query || 'Analytical Synthesis';
+      const existingIdx = prev.findIndex(c => 
+        c.user_query === payload.user_query || c.title === cardTitle
+      );
+
+      const newCard: PinnedDashboardCard = {
+        id: `pin_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
+        title: cardTitle,
+        user_query: payload.user_query,
+        chart_type: payload.chart_spec.chart_type || 'bar',
+        chart_spec: payload.chart_spec,
+        rows: payload.rows,
+        columns: payload.columns,
+        pinnedAt: new Date().toISOString(),
+        execution_time_ms: payload.execution_time_ms
+      };
+
+      if (existingIdx >= 0) {
+        const updated = [...prev];
+        updated[existingIdx] = newCard;
+        showToast('Updated card on Executive Canvas!', 'info');
+        return updated;
+      }
+
+      showToast('Pinned to Executive Dashboard!', 'success');
+      return [newCard, ...prev];
+    });
+  }, [showToast]);
+
+  const handleRemovePinnedCard = useCallback((id: string) => {
+    setPinnedCards(prev => prev.filter(c => c.id !== id));
+    showToast('Card removed from Canvas.', 'info');
+  }, [showToast]);
+
+  const handleClearPinnedCards = useCallback(() => {
+    setPinnedCards([]);
+    showToast('Canvas cleared.', 'info');
+  }, [showToast]);
+
+  const handleDrilldown = (drillQuery: string) => {
+    setActiveView('workbench');
+    setQuery(drillQuery);
+    handleRunQuery(drillQuery);
+  };
+
+  const isCurrentResultPinned = useMemo(() => {
+    if (!queryResult) return false;
+    const title = queryResult.chart_spec.title || queryResult.user_query;
+    return pinnedCards.some(c => c.user_query === queryResult.user_query || c.title === title);
+  }, [queryResult, pinnedCards]);
 
   const handleExportData = () => {
     if (!queryResult || !queryResult.rows.length) {
@@ -375,13 +460,29 @@ export const App: React.FC = () => {
           onShare={handleShare}
           onExport={queryResult ? handleExportData : undefined}
           lastLatency={queryResult?.execution_time_ms}
+          activeView={activeView}
+          onSelectView={setActiveView}
+          pinnedCount={pinnedCards.length}
         />
 
         {/* Scrollable Canvas Area */}
         <main ref={mainRef} className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8 flex justify-center">
           <div className="w-full max-w-4xl xl:max-w-5xl space-y-6">
 
-            {/* User Inquiry Decision Guide / Header */}
+            {activeView === 'dashboard' ? (
+              <DashboardGrid
+                cards={pinnedCards}
+                onRemoveCard={handleRemovePinnedCard}
+                onClearAll={handleClearPinnedCards}
+                onDrilldown={handleDrilldown}
+                onSwitchToWorkbench={() => {
+                  setActiveView('workbench');
+                  inputRef.current?.focus();
+                }}
+              />
+            ) : (
+              <>
+                {/* User Inquiry Decision Guide / Header */}
             {(queryResult || isStreaming) && (
               <div className="border border-[var(--line-strong)] bg-[var(--panel-card)] p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 animate-fadeIn">
                 <div className="space-y-1 max-w-3xl">
@@ -455,6 +556,8 @@ export const App: React.FC = () => {
                 onDrilldown={handleSelectQuery}
                 isLoading={isStreaming}
                 onShowToast={showToast}
+                onPinCard={handlePinCard}
+                isPinned={isCurrentResultPinned}
               />
             )}
 
@@ -527,6 +630,9 @@ export const App: React.FC = () => {
                 </div>
 
               </div>
+            )}
+
+              </>
             )}
 
           </div>

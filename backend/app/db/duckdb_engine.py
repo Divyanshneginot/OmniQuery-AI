@@ -1,9 +1,12 @@
+import ipaddress
 import json
 import logging
+import os
 import re
 import threading
 import time
-from typing import Any, Dict, List, Optional
+import urllib.parse
+from typing import Any, Dict, List, Optional, Tuple
 import duckdb
 import pandas as pd
 
@@ -32,18 +35,49 @@ def sanitize_db_error(error: Any) -> str:
     return msg
 
 
+def is_safe_remote_url(url: str) -> bool:
+    """SSRF validation helper: ensures scheme is http/https and host does not target loopback/private IP spaces."""
+    try:
+        parsed = urllib.parse.urlparse(url)
+        scheme = parsed.scheme.lower()
+        if scheme not in ("http", "https"):
+            return False
+
+        hostname = parsed.hostname
+        if not hostname:
+            return False
+
+        hostname_lower = hostname.lower()
+        if hostname_lower in ("localhost", "0.0.0.0", "127.0.0.1", "::1"):
+            return False
+
+        if hostname_lower.endswith(".local") or hostname_lower.endswith(".internal"):
+            return False
+
+        try:
+            ip = ipaddress.ip_address(hostname_lower)
+            if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_unspecified or ip.is_reserved:
+                return False
+        except ValueError:
+            pass
+
+        return True
+    except Exception:
+        return False
+
+
 class DuckDBEngine:
-    """Thread-safe embedded in-memory DuckDB analytical engine with multi-domain template support."""
+    """Thread-safe embedded in-memory or persistent DuckDB analytical engine."""
 
     def __init__(self, db_path: str = ":memory:"):
         self.db_path = db_path
-        self._lock = threading.Lock()
-        self.mode = "Embedded DuckDB (Zero-Cost)"
+        self._lock = threading.RLock()
+        self.mode = "Embedded DuckDB (Zero-Cost)" if db_path == ":memory:" else f"Persistent DuckDB ({os.path.basename(db_path)})"
         self.is_cloud_clickhouse = False
         self.available_templates = ["saas", "ecommerce", "telemetry"]
         self.active_template: str = "saas"
         self._current_template_tables: List[str] = []
-        self._uploaded_tables: Dict[str, pd.DataFrame] = {}
+        self._uploaded_tables: Dict[str, Any] = {}
 
         self.conn = duckdb.connect(database=self.db_path)
         try:
@@ -194,6 +228,120 @@ class DuckDBEngine:
             "row_count": len(df),
             "columns": list(df.columns),
         }
+
+    def register_remote_url(self, table_name: str, url: str) -> Dict[str, Any]:
+        """Validates remote URL for SSRF safety, installs httpfs, and loads remote Parquet/CSV dataset."""
+        if not is_safe_remote_url(url):
+            raise ValueError(f"SSRF Protection: Remote URL '{url}' is disallowed or targets a restricted host.")
+
+        safe_table = re.sub(r'[^a-zA-Z0-9_]+', '_', table_name).strip('_').lower()
+        if not safe_table or safe_table[0].isdigit():
+            safe_table = f"dataset_{safe_table}"
+
+        with self._lock:
+            try:
+                self.conn.execute("INSTALL httpfs;")
+                self.conn.execute("LOAD httpfs;")
+            except Exception as e:
+                logger.warning(f"httpfs extension installation/load note: {e}")
+
+            url_path = urllib.parse.urlparse(url).path.lower()
+            escaped_url = url.replace("'", "''")
+            if url_path.endswith(".parquet") or ".parquet" in url_path:
+                create_sql = f'CREATE OR REPLACE TABLE "{safe_table}" AS SELECT * FROM read_parquet(\'{escaped_url}\');'
+            else:
+                create_sql = f'CREATE OR REPLACE TABLE "{safe_table}" AS SELECT * FROM read_csv_auto(\'{escaped_url}\');'
+
+            self.conn.execute(create_sql)
+            count = self.conn.execute(f'SELECT count(*) FROM "{safe_table}";').fetchone()[0]
+            cols_df = self.conn.execute(f'DESCRIBE "{safe_table}";').df()
+            columns = [str(c) for c in cols_df["column_name"]]
+
+            self._uploaded_tables[safe_table] = url
+
+        logger.info(f"Registered remote dataset '{safe_table}' from '{url}' with {count} rows.")
+        return {
+            "success": True,
+            "table_name": safe_table,
+            "row_count": int(count),
+            "columns": columns,
+        }
+
+    def switch_storage_mode(self, db_path: str = ":memory:") -> Dict[str, Any]:
+        """Safely closes existing DuckDB connection and connects to new file or memory database."""
+        with self._lock:
+            try:
+                self.conn.close()
+            except Exception as e:
+                logger.warning(f"Error closing previous connection: {e}")
+
+            self.db_path = db_path
+            self.conn = duckdb.connect(database=self.db_path)
+            try:
+                self.conn.execute("INSTALL json;")
+                self.conn.execute("LOAD json;")
+            except Exception:
+                pass
+
+            if db_path == ":memory:":
+                self.mode = "Embedded DuckDB (Zero-Cost)"
+            else:
+                self.mode = f"Persistent DuckDB ({os.path.basename(db_path)})"
+
+            self._uploaded_tables.clear()
+            self._current_template_tables.clear()
+
+        self.load_template(self.active_template)
+
+        logger.info(f"Switched storage mode to '{self.mode}' (path: {db_path})")
+        return {
+            "success": True,
+            "storage_mode": "memory" if db_path == ":memory:" else "disk",
+            "db_path": self.db_path,
+            "mode": self.mode,
+            "active_template": self.active_template,
+        }
+
+    def reset_database(self) -> Dict[str, Any]:
+        """Drops uploaded/custom tables and reloads current active template."""
+        with self._lock:
+            try:
+                tables_res = self.conn.execute("SHOW TABLES;").fetchall()
+                all_tables = [t[0] for t in tables_res]
+                for tbl in all_tables:
+                    if tbl not in self._current_template_tables:
+                        try:
+                            self.conn.unregister(tbl)
+                        except Exception:
+                            pass
+                        try:
+                            self.conn.execute(f'DROP VIEW IF EXISTS "{tbl}";')
+                        except Exception:
+                            pass
+                        try:
+                            self.conn.execute(f'DROP TABLE IF EXISTS "{tbl}";')
+                        except Exception as de:
+                            logger.warning(f"Failed to drop table '{tbl}': {de}")
+                self._uploaded_tables.clear()
+            except Exception as e:
+                logger.warning(f"Error during table reset cleanup: {e}")
+
+        res = self.load_template(self.active_template)
+        logger.info(f"Database reset complete for active template '{self.active_template}'.")
+        return {
+            "success": True,
+            "message": f"Database reset successfully. Active template: '{self.active_template}'.",
+            "active_template": self.active_template,
+            "tables": res.get("tables", []),
+        }
+
+    def register_batch_datasets(self, datasets: List[Tuple[str, pd.DataFrame]]) -> List[Dict[str, Any]]:
+        """Registers a batch of (table_name, DataFrame) tuples into DuckDB."""
+        results: List[Dict[str, Any]] = []
+        for table_name, df in datasets:
+            meta = self.register_uploaded_dataset(table_name, df)
+            results.append(meta)
+        return results
 
     def close(self) -> None:
         with self._lock:

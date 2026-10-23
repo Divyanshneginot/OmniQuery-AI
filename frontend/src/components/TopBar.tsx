@@ -1,6 +1,6 @@
 import React from 'react';
-import { Settings, Sun, Moon, Menu, Share2, Download, Layers } from 'lucide-react';
-import type { HealthResponse, ThemeMode } from '../types';
+import { Settings, Sun, Moon, Menu, Share2, Download, Layers, LayoutDashboard, Terminal } from 'lucide-react';
+import type { HealthResponse, ThemeMode, ActiveView } from '../types';
 
 interface TopBarProps {
   health: HealthResponse | null;
@@ -15,6 +15,9 @@ interface TopBarProps {
   onShare?: () => void;
   onExport?: () => void;
   lastLatency?: number;
+  activeView?: ActiveView;
+  onSelectView?: (view: ActiveView) => void;
+  pinnedCount?: number;
 }
 
 export const TopBar: React.FC<TopBarProps> = ({
@@ -29,7 +32,10 @@ export const TopBar: React.FC<TopBarProps> = ({
   onToggleSidebar,
   onShare,
   onExport,
-  lastLatency
+  lastLatency,
+  activeView = 'workbench',
+  onSelectView,
+  pinnedCount = 0
 }) => {
   return (
     <header className="h-14 border-b border-[var(--line)] bg-[var(--paper)]/95 backdrop-blur-xl px-4 sm:px-6 flex items-center justify-between text-xs select-none sticky top-0 z-20 transition-colors">
@@ -54,10 +60,47 @@ export const TopBar: React.FC<TopBarProps> = ({
             <span className="text-[var(--muted)] ml-1 font-mono-tech text-[11px]">↗</span>
           </a>
           <span className="text-[var(--line-strong)] hidden sm:inline">/</span>
-          <span className="font-mono-tech text-[10px] tracking-[0.12em] uppercase text-[var(--muted)] hidden sm:inline truncate max-w-[240px]">
+          <span className="font-mono-tech text-[10px] tracking-[0.12em] uppercase text-[var(--muted)] hidden sm:inline truncate max-w-[200px]">
             {activeTitle}
           </span>
         </div>
+
+        {/* View Switcher: Workbench vs Executive Canvas */}
+        {onSelectView && (
+          <div className="flex items-center border border-[var(--line)] bg-[var(--panel)] p-0.5 ml-1">
+            <button
+              onClick={() => onSelectView('workbench')}
+              className={`px-2 py-1 font-mono-tech text-[10px] uppercase tracking-wider transition-all flex items-center gap-1 ${
+                activeView === 'workbench'
+                  ? 'bg-[var(--ink-bright)] text-[var(--paper)] font-semibold'
+                  : 'text-[var(--muted)] hover:text-[var(--ink-bright)]'
+              }`}
+              title="Studio Analytical Workbench"
+            >
+              <Terminal className="h-3 w-3" />
+              <span className="hidden sm:inline">Workbench</span>
+            </button>
+            <button
+              onClick={() => onSelectView('dashboard')}
+              className={`px-2 py-1 font-mono-tech text-[10px] uppercase tracking-wider transition-all flex items-center gap-1.5 ${
+                activeView === 'dashboard'
+                  ? 'bg-[var(--accent)] text-[var(--paper)] font-semibold'
+                  : 'text-[var(--muted)] hover:text-[var(--ink-bright)]'
+              }`}
+              title="Executive Dashboard Canvas"
+            >
+              <LayoutDashboard className="h-3 w-3" />
+              <span className="hidden sm:inline">Canvas</span>
+              <span className={`px-1 py-0.2 text-[9px] font-mono-tech ${
+                activeView === 'dashboard'
+                  ? 'bg-[var(--paper)] text-[var(--accent)] font-bold'
+                  : 'bg-[var(--panel-input)] text-[var(--muted)] border border-[var(--line)]'
+              }`}>
+                [{pinnedCount}]
+              </span>
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Center Template Switcher / Instrument Tag */}

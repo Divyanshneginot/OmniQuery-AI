@@ -26,7 +26,9 @@ import {
   ArrowRight,
   Search,
   X,
-  Code
+  Code,
+  BookmarkPlus,
+  BookmarkCheck
 } from 'lucide-react';
 import type { QueryResultPayload } from '../types';
 import { SemanticSearchWidget } from './SemanticSearchWidget';
@@ -38,6 +40,8 @@ interface ResultsWorkbenchProps {
   isLoading?: boolean;
   onShowToast: (msg: string) => void;
   onDrilldown?: (query: string) => void;
+  onPinCard?: (payload: QueryResultPayload) => void;
+  isPinned?: boolean;
 }
 
 const PALETTE = ['#38bdf8', '#818cf8', '#34d399', '#fbbf24', '#f43f5e', '#a78bfa'];
@@ -126,7 +130,9 @@ export const ResultsWorkbench: React.FC<ResultsWorkbenchProps> = ({
   onSelectFollowup,
   isLoading: _isLoading,
   onShowToast,
-  onDrilldown
+  onDrilldown,
+  onPinCard,
+  isPinned = false
 }) => {
   const isVectorSearch = payload.columns.some(c => 
     c.toLowerCase().includes('score') || 
@@ -539,6 +545,37 @@ export const ResultsWorkbench: React.FC<ResultsWorkbenchProps> = ({
               <Download className="h-3 w-3" />
               <span>CSV ↘</span>
             </button>
+
+            {onPinCard && (
+              <button
+                onClick={() => onPinCard({
+                  ...payload,
+                  chart_spec: {
+                    ...payload.chart_spec,
+                    chart_type: chartType as any
+                  }
+                })}
+                aria-label={isPinned ? "Pinned to Canvas" : "Pin to Canvas"}
+                className={`px-2.5 py-1 border font-mono-tech text-[10px] uppercase tracking-wider flex items-center gap-1.5 transition-all ${
+                  isPinned
+                    ? 'border-[var(--accent)] text-[var(--accent)] bg-[var(--accent)]/10 font-semibold'
+                    : 'border-[var(--line)] hover:border-[var(--accent)] text-[var(--muted)] hover:text-[var(--ink-bright)] bg-[var(--panel-input)]'
+                }`}
+                title={isPinned ? "Pinned to Executive Canvas" : "Pin to Executive Canvas"}
+              >
+                {isPinned ? (
+                  <>
+                    <BookmarkCheck className="h-3 w-3 text-[var(--accent)]" />
+                    <span>Pinned ✓</span>
+                  </>
+                ) : (
+                  <>
+                    <BookmarkPlus className="h-3 w-3" />
+                    <span>Pin to Canvas</span>
+                  </>
+                )}
+              </button>
+            )}
           </div>
         </div>
 

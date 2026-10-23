@@ -63,3 +63,18 @@ export interface SchemaResponse {
 }
 
 export type ThemeMode = 'light' | 'dark';
+
+export interface PinnedDashboardCard {
+  id: string;
+  title: string;
+  user_query: string;
+  chart_type: 'bar' | 'line' | 'area' | 'pie' | 'metric_cards' | 'table';
+  chart_spec: ChartConfig;
+  rows: Record<string, any>[];
+  columns: string[];
+  pinnedAt: string;
+  execution_time_ms?: number;
+}
+
+export type ActiveView = 'workbench' | 'dashboard';
+
