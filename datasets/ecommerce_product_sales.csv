@@ -1,0 +1,11 @@
+order_id,product_category,sku,units_sold,retail_price,cogs,discount_pct,net_revenue,gross_profit,delivery_status
+ORD-1001,Electronics,SKU-ELEC-409,2,399.99,220.00,0.10,719.98,279.98,Delivered
+ORD-1002,Apparel,SKU-APPR-102,5,49.50,18.00,0.00,247.50,157.50,Delivered
+ORD-1003,Home & Kitchen,SKU-HOME-881,1,189.00,95.00,0.15,160.65,65.65,Shipped
+ORD-1004,Books,SKU-BOOK-054,8,24.99,8.50,0.05,189.92,121.92,Delivered
+ORD-1005,Electronics,SKU-ELEC-112,1,1299.00,850.00,0.00,1299.00,449.00,Delivered
+ORD-1006,Health & Beauty,SKU-HLTH-319,3,79.00,32.00,0.20,189.60,93.60,Delivered
+ORD-1007,Apparel,SKU-APPR-405,2,110.00,45.00,0.10,198.00,108.00,Processing
+ORD-1008,Home & Kitchen,SKU-HOME-230,4,65.00,28.00,0.00,260.00,148.00,Returned
+ORD-1009,Electronics,SKU-ELEC-905,3,149.99,80.00,0.05,427.47,187.47,Delivered
+ORD-1010,Health & Beauty,SKU-HLTH-884,6,35.00,12.00,0.15,178.50,106.50,Cancelled

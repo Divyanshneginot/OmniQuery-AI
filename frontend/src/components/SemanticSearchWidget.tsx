@@ -93,10 +93,10 @@ export const SemanticSearchWidget: React.FC<SemanticSearchWidgetProps> = ({
         <div className="bg-[var(--panel-card)] border-b border-[var(--line)] px-4 py-2.5 flex items-center justify-between">
           <span className="font-mono-tech text-[11px] text-slate-300 flex items-center gap-2 uppercase tracking-wide">
             <Sparkles className="h-3.5 w-3.5 text-[var(--accent)]" /> 
-            SEMANTIC AUDIENCE SENTIMENT MATCHES
+            SEMANTIC RECORD MATCHES
           </span>
           <span className="font-mono-tech text-[10px] text-slate-500 uppercase tracking-widest">
-            CLICKHOUSE VECTOR SCAN
+            DUCKDB VECTOR SCAN
           </span>
         </div>
 

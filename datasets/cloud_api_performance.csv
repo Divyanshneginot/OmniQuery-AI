@@ -1,0 +1,9 @@
+service_name,endpoint,http_method,region,requests_per_sec,avg_latency_ms,p95_latency_ms,p99_latency_ms,http_5xx_errors
+auth-gateway,/api/v1/auth/login,POST,us-east-1,1450,14.2,42.0,85.5,2
+auth-gateway,/api/v1/auth/refresh,POST,us-east-1,890,8.5,22.1,48.0,0
+query-service,/api/v1/query/stream,POST,us-east-1,620,38.4,112.0,240.5,14
+query-service,/api/v1/schema,GET,us-east-1,410,4.2,12.0,24.1,0
+ingestion-pipeline,/api/v1/dataset/upload,POST,us-east-1,120,65.8,185.0,420.0,3
+telemetry-collector,/api/v1/telemetry/ingest,POST,eu-west-1,2800,6.1,18.4,36.0,1
+billing-service,/api/v1/billing/charge,POST,us-east-1,95,124.0,290.0,580.0,0
+catalog-service,/api/v1/templates/list,GET,ap-northeast-1,340,5.8,15.2,30.0,0

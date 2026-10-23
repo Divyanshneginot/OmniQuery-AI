@@ -210,7 +210,7 @@ export const ResultsWorkbench: React.FC<ResultsWorkbenchProps> = ({
   const handleCopySql = () => {
     navigator.clipboard.writeText(sql_query);
     setCopiedSql(true);
-    onShowToast("ClickHouse SQL copied to clipboard");
+    onShowToast("DuckDB SQL copied to clipboard");
     setTimeout(() => setCopiedSql(false), 2000);
   };
 
@@ -269,7 +269,7 @@ export const ResultsWorkbench: React.FC<ResultsWorkbenchProps> = ({
     if (!rows || rows.length === 0) {
       return (
         <div className="h-64 flex flex-col items-center justify-center text-slate-400 text-xs">
-          <span>No records returned from ClickHouse</span>
+          <span>No records returned from DuckDB</span>
         </div>
       );
     }
@@ -478,7 +478,7 @@ export const ResultsWorkbench: React.FC<ResultsWorkbenchProps> = ({
               {chart_spec.title || 'Analytical Telemetry Synthesis'}
             </h3>
             <p className="font-mono-tech text-[9px] text-[var(--muted)] uppercase tracking-wider mt-0.5">
-              ClickHouse OLAP · {total_rows} records returned
+              DuckDB OLAP · {total_rows} records returned
             </p>
           </div>
 
@@ -548,7 +548,7 @@ export const ResultsWorkbench: React.FC<ResultsWorkbenchProps> = ({
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-5 border border-[var(--line)] bg-[var(--panel)]">
               <div className="space-y-1">
                 <div className="font-mono-tech text-[9px] text-[var(--accent)] uppercase tracking-[0.14em]">
-                  PRIMARY MATCH · CLICKHOUSE OLAP
+                  PRIMARY MATCH · DUCKDB OLAP
                 </div>
                 <h4 className="text-xl sm:text-2xl font-light text-[var(--ink-bright)] tracking-tight">
                   {String(rows[0][xKey] ?? rows[0][columns[0]] ?? 'Result')}
@@ -748,7 +748,7 @@ export const ResultsWorkbench: React.FC<ResultsWorkbenchProps> = ({
         )}
       </div>
 
-      {/* 4. ClickHouse SQL Drawer (Core Formula) */}
+      {/* 4. DuckDB SQL Drawer (Core Formula) */}
       <div className="border border-[var(--line)] bg-[var(--panel)]">
         <button
           onClick={() => setIsSqlExpanded(!isSqlExpanded)}
@@ -757,7 +757,7 @@ export const ResultsWorkbench: React.FC<ResultsWorkbenchProps> = ({
         >
           <span className="flex items-center gap-2 font-mono-tech text-[10px] uppercase tracking-[0.12em]">
             <Code className="h-3.5 w-3.5 text-[var(--accent)]" />
-            <span className="font-semibold text-[var(--ink)]">Core Formula / ClickHouse SQL</span>
+            <span className="font-semibold text-[var(--ink)]">Core Formula / DuckDB SQL</span>
             <span className="text-[var(--muted-dim)]">
               ({execution_time_ms}ms runtime)
             </span>

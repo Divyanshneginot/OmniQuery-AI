@@ -1,10 +1,12 @@
 import React, { useState } from 'react';
-import { Plus, BarChart2, Activity, MessageSquare, Upload, ChevronDown, ChevronRight, Table } from 'lucide-react';
+import { Plus, BarChart2, Activity, Layers, Upload, ChevronDown, ChevronRight, Table } from 'lucide-react';
 import type { SchemaResponse, HealthResponse, TableInfo } from '../types';
 
 interface SidebarProps {
   schema: SchemaResponse | null;
   health: HealthResponse | null;
+  activeTemplate: string;
+  onSelectTemplate: (template: string) => void;
   onSelectQuery: (query: string) => void;
   onNewAnalysis: () => void;
   onOpenUpload: () => void;
@@ -17,6 +19,8 @@ interface SidebarProps {
 export const Sidebar: React.FC<SidebarProps> = ({
   schema,
   health,
+  activeTemplate,
+  onSelectTemplate,
   onSelectQuery,
   onNewAnalysis,
   onOpenUpload,
@@ -25,25 +29,68 @@ export const Sidebar: React.FC<SidebarProps> = ({
   isCollapsed,
   onToggleCollapse
 }) => {
-  const [isTablesOpen, setIsTablesOpen] = useState(false);
+  const [isTablesOpen, setIsTablesOpen] = useState(true);
 
-  const curatedPresets = [
-    {
-      label: 'Q2 European Net Profits',
-      query: 'Which movie genre yielded the highest net profit across European screens in Q2?',
-      icon: BarChart2
-    },
-    {
-      label: 'CDN Streaming Latency (p95)',
-      query: 'Show me 95th percentile streaming latency using quantileExact(0.95) and error counts per service endpoint.',
-      icon: Activity
-    },
-    {
-      label: 'Audience Pacing & VFX',
-      query: 'Find audience reviews complaining about pacing issues using semantic search.',
-      icon: MessageSquare
+  const getTemplatePresets = (template: string) => {
+    if (template === 'ecommerce') {
+      return [
+        {
+          label: 'Revenue & Margin by Category',
+          query: 'Which product categories generate the highest net revenue and profit margins?',
+          icon: BarChart2
+        },
+        {
+          label: 'Delivery Fulfillment Status',
+          query: 'Show me order counts and total revenue grouped by delivery status.',
+          icon: Activity
+        },
+        {
+          label: 'Top Inventory Stock Value',
+          query: 'Which categories have the highest total stock value and inventory count?',
+          icon: Layers
+        }
+      ];
     }
-  ];
+    if (template === 'telemetry') {
+      return [
+        {
+          label: 'Endpoint Latency & p95',
+          query: 'Show me average latency and p95 latency by endpoint ordered by slowest.',
+          icon: Activity
+        },
+        {
+          label: 'HTTP Error Rate Spikes',
+          query: 'Which endpoints have the highest 4xx and 5xx error counts?',
+          icon: BarChart2
+        },
+        {
+          label: 'Traffic Volume by Method',
+          query: 'Break down total API request volume by HTTP method and endpoint.',
+          icon: Layers
+        }
+      ];
+    }
+    // Default: SaaS
+    return [
+      {
+        label: 'MRR Growth by Plan Tier',
+        query: 'What is our total MRR and customer breakdown across plan tiers?',
+        icon: BarChart2
+      },
+      {
+        label: 'Customer Churn Geography',
+        query: 'Which countries have the highest number of churned customers?',
+        icon: Activity
+      },
+      {
+        label: 'Customer Engagement Duration',
+        query: 'Show me total activity count and average session duration by event type.',
+        icon: Layers
+      }
+    ];
+  };
+
+  const curatedPresets = getTemplatePresets(activeTemplate);
 
   if (isCollapsed) {
     return null;
@@ -63,7 +110,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               <span>OmniQuery</span>
               <span className="text-[var(--accent)] text-[10px]">●</span>
             </div>
-            <div className="text-[9px] font-mono-tech uppercase tracking-wider text-[var(--muted)]">Studio Telemetry</div>
+            <div className="text-[9px] font-mono-tech uppercase tracking-wider text-[var(--muted)]">Autonomous BI</div>
           </div>
         </div>
         <button
@@ -91,7 +138,33 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <kbd className="text-[9px] text-[var(--muted)] font-mono-tech bg-[var(--paper)] px-1.5 py-0.5 border border-[var(--line)]">⌘N</kbd>
         </button>
 
-        {/* Featured Studio Inquiries */}
+        {/* Industry Starter Templates Selector */}
+        <div>
+          <div className="text-[9px] font-mono-tech font-semibold text-[var(--muted)] uppercase tracking-[0.14em] px-1 mb-2">
+            Starter Template
+          </div>
+          <div className="grid grid-cols-3 gap-1">
+            {[
+              { id: 'saas', label: 'SaaS' },
+              { id: 'ecommerce', label: 'Shop' },
+              { id: 'telemetry', label: 'APIs' }
+            ].map((t) => (
+              <button
+                key={t.id}
+                onClick={() => onSelectTemplate(t.id)}
+                className={`py-1.5 px-2 text-center border font-mono-tech text-[10px] uppercase transition-all ${
+                  activeTemplate.toLowerCase() === t.id
+                    ? 'border-[var(--accent)] bg-[var(--accent-muted)] text-[var(--ink-bright)] font-semibold'
+                    : 'border-[var(--line)] hover:border-[var(--accent)] bg-[var(--panel-card)] text-[var(--muted)] hover:text-[var(--ink)]'
+                }`}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Featured Analytical Inquiries */}
         <div>
           <div className="text-[9px] font-mono-tech font-semibold text-[var(--muted)] uppercase tracking-[0.14em] px-1 mb-2 flex items-center justify-between">
             <span>Inquiries</span>
@@ -141,7 +214,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </div>
         )}
 
-        {/* ClickHouse Tables Accordion */}
+        {/* DuckDB Tables Catalog Accordion */}
         {schema && Object.keys(schema.tables).length > 0 && (
           <div className="pt-2 border-t border-[var(--line)]">
             <button
@@ -180,10 +253,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
       {/* Footer: Database Status & Custom CSV Ingestion */}
       <div className="p-3 border-t border-[var(--line)] bg-[var(--panel-input)] space-y-2">
         <div className="flex items-center justify-between text-[10px] font-mono-tech uppercase tracking-wider px-1">
-          <span className="text-[var(--muted)]">Telemetry Engine</span>
+          <span className="text-[var(--muted)]">Engine</span>
           <span className="flex items-center gap-1.5 text-[var(--ink)] font-semibold">
             <span className={`h-1.5 w-1.5 rounded-full ${health?.status === 'healthy' ? 'bg-[var(--accent)] animate-pulse' : 'bg-[var(--gold)]'}`}></span>
-            <span>{health?.status === 'healthy' ? 'Online' : 'Reconnecting'}</span>
+            <span>{health?.status === 'healthy' ? 'DuckDB Active' : 'DuckDB Local'}</span>
           </span>
         </div>
 
@@ -199,6 +272,3 @@ export const Sidebar: React.FC<SidebarProps> = ({
     </aside>
   );
 };
-
-
-

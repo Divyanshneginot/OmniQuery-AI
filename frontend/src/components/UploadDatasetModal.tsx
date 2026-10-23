@@ -97,10 +97,10 @@ export const UploadDatasetModal: React.FC<UploadDatasetModalProps> = ({
             </div>
             <div>
               <h3 className="text-xs font-semibold text-[var(--ink-bright)] uppercase tracking-wider font-mono-tech">
-                Ingest Custom Studio Dataset
+                Ingest Custom Dataset (BYOD)
               </h3>
               <p className="text-[10px] text-[var(--muted)] font-mono-tech mt-0.5">
-                Drop CSV, Parquet, or JSON to load into ClickHouse
+                Drop CSV, Parquet, JSON, or Excel to load into DuckDB
               </p>
             </div>
           </div>
@@ -136,7 +136,7 @@ export const UploadDatasetModal: React.FC<UploadDatasetModalProps> = ({
                 <input
                   ref={fileInputRef}
                   type="file"
-                  accept=".csv,.parquet,.json,.txt"
+                  accept=".csv,.parquet,.json,.txt,.xlsx,.xls"
                   onChange={handleFileChange}
                   className="hidden"
                 />
@@ -147,7 +147,7 @@ export const UploadDatasetModal: React.FC<UploadDatasetModalProps> = ({
                     <div>
                       <p className="font-medium text-[var(--ink-bright)] text-sm font-mono-tech">{file.name}</p>
                       <p className="text-[10px] text-[var(--muted)] font-mono-tech mt-1">
-                        {(file.size / 1024).toFixed(1)} KB · READY FOR CLICKHOUSE
+                        {(file.size / 1024).toFixed(1)} KB · READY FOR DUCKDB OLAP
                       </p>
                     </div>
                   </>
@@ -159,7 +159,7 @@ export const UploadDatasetModal: React.FC<UploadDatasetModalProps> = ({
                     <div>
                       <p className="font-mono-tech text-[11px] uppercase tracking-wider text-[var(--ink-bright)]">Drop dataset file here or click</p>
                       <p className="text-[10px] text-[var(--muted)] font-mono-tech mt-1">
-                        Supports .csv, .parquet, .json (Up to 50MB)
+                        Supports .csv, .parquet, .json, .xlsx (Up to 100MB)
                       </p>
                     </div>
                   </>
@@ -179,7 +179,7 @@ export const UploadDatasetModal: React.FC<UploadDatasetModalProps> = ({
               <div className="p-4 border border-[var(--success)]/40 bg-[var(--success)]/10 space-y-2 font-mono-tech">
                 <div className="flex items-center gap-2 text-[var(--success)] font-semibold text-xs">
                   <Check className="h-3.5 w-3.5" />
-                  <span>INGESTED INTO CLICKHOUSE TABLE: {uploadedResult.table_name}</span>
+                  <span>INGESTED INTO DUCKDB TABLE: {uploadedResult.table_name}</span>
                 </div>
                 <div className="text-[10px] text-[var(--ink)] space-y-1 pl-5">
                   <p>• Rows: <strong>{uploadedResult.row_count.toLocaleString()}</strong></p>

@@ -1,10 +1,9 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { 
   AlertCircle, 
-  Film, 
-  BrainCircuit, 
+  BarChart2, 
   Activity, 
-  X, 
+  BrainCircuit, 
   Upload,
   CornerDownLeft,
   RotateCcw
@@ -25,69 +24,102 @@ const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:800
 
 function sanitizeErrorMessage(msg: string): { friendly: string; technical?: string } {
   if (!msg) return { friendly: 'An unexpected issue occurred while analyzing data. Please try again.' };
-  
-  if (msg.includes('ClickHouse exception') || msg.includes('DB::Exception') || msg.includes('quantile_cont') || msg.includes('http') || msg.includes('concurrent queries')) {
-    const strippedTech = msg
-      .replace(/https?:\/\/[^\s)]+/g, '[clickhouse-cloud]')
-      .replace(/Code:\s*\d+\.?/g, '')
-      .replace(/DB::Exception:\s*/g, '')
-      .replace(/Received ClickHouse exception.*server response:\s*/gi, '')
-      .trim();
-
-    return {
-      friendly: 'A cloud database dialect adjustment is being completed on the backend. Please click Retry Analysis to rerun with the native ClickHouse dialect.',
-      technical: strippedTech
-    };
-  }
 
   if (msg.includes('Failed to fetch') || msg.includes('NetworkError') || msg.includes('Server connection error')) {
     return {
-      friendly: 'Unable to reach the analytical backend. The cloud container may be completing a zero-downtime deployment or waking up. Please wait a few seconds and retry.',
+      friendly: 'Unable to reach analytical backend. Ensure the backend server is running on http://localhost:8000.',
     };
   }
 
   return { friendly: msg };
 }
 
-const CURATED_PROMPTS = [
-  {
-    title: 'Box Office & Margins',
-    description: 'Theatrical gross revenue, opening multipliers, and net profits by genre.',
-    query: 'Which movie genres yielded the highest net profit across European screens in Q2?',
-    icon: Film,
-    metric: '10,000 records'
-  },
-  {
-    title: 'Streaming CDN Telemetry',
-    description: 'p95 player latency, HTTP 5xx error spikes, and edge QoS metrics.',
-    query: 'Show me 95th percentile streaming latency and error counts per service endpoint.',
-    icon: Activity,
-    metric: '15,000 logs'
-  },
-  {
-    title: 'Audience Review Sentiment',
-    description: 'Semantic vector similarity on screenplay pacing and visual effects feedback.',
-    query: 'Find audience reviews complaining about pacing issues using semantic search.',
-    icon: BrainCircuit,
-    metric: '5,000 reviews'
-  }
-];
+const TEMPLATE_PROMPTS: Record<string, Array<{ title: string; description: string; query: string; icon: any; metric: string }>> = {
+  saas: [
+    {
+      title: 'MRR Growth & Tier Analysis',
+      description: 'Distribution of recurring revenue, customer counts, and average MRR by plan tier.',
+      query: 'What is our total MRR and customer breakdown across plan tiers?',
+      icon: BarChart2,
+      metric: '2,500 accounts'
+    },
+    {
+      title: 'Customer Churn Geography',
+      description: 'Countries with the highest churned subscribers and churn date timeline.',
+      query: 'Which countries have the highest number of churned customers?',
+      icon: Activity,
+      metric: '2,500 accounts'
+    },
+    {
+      title: 'Engagement & Session Durations',
+      description: 'Average customer engagement time across login, export, and query run events.',
+      query: 'Show me total activity count and average session duration by event type.',
+      icon: BrainCircuit,
+      metric: '2,500 events'
+    }
+  ],
+  ecommerce: [
+    {
+      title: 'Revenue & Margin by Category',
+      description: 'Net sales revenue, order volumes, and profit margins across product categories.',
+      query: 'Which product categories generate the highest net revenue and profit margins?',
+      icon: BarChart2,
+      metric: '2,500 orders'
+    },
+    {
+      title: 'Delivery Fulfillment Status',
+      description: 'Order fulfillment breakdown across delivered, shipped, processing, and returned.',
+      query: 'Show me order counts and total revenue grouped by delivery status.',
+      icon: Activity,
+      metric: '2,500 orders'
+    },
+    {
+      title: 'Top Inventory Stock Value',
+      description: 'Product categories with highest inventory counts and average retail prices.',
+      query: 'Which categories have the highest total stock value and inventory count?',
+      icon: BrainCircuit,
+      metric: '500 products'
+    }
+  ],
+  telemetry: [
+    {
+      title: 'API Latency & p95 Percentiles',
+      description: '95th percentile latency and average response times across all HTTP endpoints.',
+      query: 'Show me average latency and p95 latency by endpoint ordered by slowest.',
+      icon: Activity,
+      metric: '3,000 logs'
+    },
+    {
+      title: 'HTTP Error Rate Spikes',
+      description: '4xx client errors and 5xx internal server error rates per service endpoint.',
+      query: 'Which endpoints have the highest 4xx and 5xx error counts?',
+      icon: BarChart2,
+      metric: '3,000 requests'
+    },
+    {
+      title: 'Traffic Volume by Method',
+      description: 'Total request volume breakdown by HTTP method (GET, POST) and user-agent client.',
+      query: 'Break down total API request volume by HTTP method and endpoint.',
+      icon: BrainCircuit,
+      metric: '3,000 logs'
+    }
+  ]
+};
 
 export const App: React.FC = () => {
   const [query, setQuery] = useState('');
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [schema, setSchema] = useState<SchemaResponse | null>(null);
+  const [activeTemplate, setActiveTemplate] = useState<string>('saas');
   const [steps, setSteps] = useState<AgentStep[]>([]);
   const [isStreaming, setIsStreaming] = useState(false);
-  const [isWarmingUp, setIsWarmingUp] = useState(false);
   const [queryResult, setQueryResult] = useState<QueryResultPayload | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [sessionId, setSessionId] = useState<string>(() => `session_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`);
-  const [turnCount, setTurnCount] = useState<number>(0);
   const [queryHistory, setQueryHistory] = useState<string[]>([
-    'Which movie genres yielded the highest net profit across European screens in Q2?',
-    'Show me 95th percentile streaming latency and error counts per service endpoint.',
-    'Find audience reviews complaining about pacing issues using semantic search.'
+    'What is our total MRR and customer breakdown across plan tiers?',
+    'Which countries have the highest number of churned customers?',
+    'Show me total activity count and average session duration by event type.'
   ]);
 
   // Theme & Sidebar State
@@ -139,15 +171,21 @@ export const App: React.FC = () => {
         fetch(`${API_BASE_URL}/schema`)
       ]);
       if (healthRes.ok) {
-        setHealth(await healthRes.json());
-        setIsWarmingUp(false);
-      } else {
-        setIsWarmingUp(true);
+        const hData: HealthResponse = await healthRes.json();
+        setHealth(hData);
+        if (hData.active_template) {
+          setActiveTemplate(hData.active_template);
+        }
       }
-      if (schemaRes.ok) setSchema(await schemaRes.json());
+      if (schemaRes.ok) {
+        const sData: SchemaResponse = await schemaRes.json();
+        setSchema(sData);
+        if (sData.active_template) {
+          setActiveTemplate(sData.active_template);
+        }
+      }
     } catch {
-      setIsWarmingUp(true);
-      console.warn('Backend offline or warming up from sleep...');
+      console.warn('Backend offline or connecting...');
     }
   }, []);
 
@@ -160,12 +198,30 @@ export const App: React.FC = () => {
     void poll();
     const timer = setInterval(() => {
       void poll();
-    }, 8000);
+    }, 10000);
     return () => {
       active = false;
       clearInterval(timer);
     };
   }, [fetchHealthAndSchema]);
+
+  const handleSwitchTemplate = async (templateName: string) => {
+    try {
+      const res = await fetch(`${API_BASE_URL}/template/switch`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ template: templateName })
+      });
+      if (!res.ok) throw new Error(`HTTP error ${res.status}`);
+      const data = await res.json();
+      setSchema(data.schema);
+      setActiveTemplate(data.active_template);
+      setHealth(prev => prev ? { ...prev, active_template: data.active_template } : null);
+      showToast(`Activated ${templateName.toUpperCase()} starter template!`, 'success');
+    } catch (err: any) {
+      showToast(`Failed to switch template: ${err.message}`, 'error');
+    }
+  };
 
   const handleRunQuery = async (targetQuery?: string) => {
     const q = (targetQuery || query).trim();
@@ -216,40 +272,35 @@ export const App: React.FC = () => {
             } else if (eventData.type === 'complete' || eventData.type === 'result') {
               const payload = eventData.payload ?? eventData.data ?? eventData;
               setQueryResult(payload);
-              setTurnCount(prev => prev + 1);
               mainRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
-              showToast(`Executed in ${payload.execution_time_ms}ms (${payload.total_rows} rows)`);
             } else if (eventData.type === 'error') {
-              setError(eventData.message);
-              showToast(eventData.message, 'error');
+              setError(eventData.message || 'Analysis error occurred.');
             }
-          } catch (jsonErr) {
-            console.error('Error parsing SSE line:', jsonErr);
+          } catch (e) {
+            console.error('Failed to parse SSE event JSON:', trimmed, e);
           }
         }
       };
 
       while (true) {
         const { done, value } = await reader.read();
-        if (done) {
-          if (buffer.trim()) {
-            buffer.split(/\r?\n/).forEach(processLine);
-          }
-          break;
-        }
+        if (done) break;
 
         buffer += decoder.decode(value, { stream: true });
-        const lines = buffer.split(/\r?\n\r?\n/);
+        const lines = buffer.split('\n');
         buffer = lines.pop() || '';
 
-        for (const block of lines) {
-          block.split(/\r?\n/).forEach(processLine);
+        for (const line of lines) {
+          processLine(line);
         }
       }
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Server connection error';
-      setError(msg);
-      showToast(msg, 'error');
+
+      if (buffer.trim()) {
+        processLine(buffer);
+      }
+    } catch (err: any) {
+      console.error('Query execution error:', err);
+      setError(err.message || 'Network error communicating with the agent.');
     } finally {
       setIsStreaming(false);
     }
@@ -261,55 +312,43 @@ export const App: React.FC = () => {
   };
 
   const handleNewAnalysis = () => {
-    if (sessionId) {
-      fetch(`${API_BASE_URL}/session/${sessionId}`, { method: 'DELETE' }).catch(() => {});
-    }
-    setSessionId(`session_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`);
-    setTurnCount(0);
+    setQuery('');
     setQueryResult(null);
     setSteps([]);
     setError(null);
-    setQuery('');
-    showToast('New analysis session initialized');
-    setTimeout(() => {
-      inputRef.current?.focus();
-    }, 50);
+    setSessionId(`session_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`);
+    inputRef.current?.focus();
   };
 
-  // Global Keyboard Shortcuts
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
-        e.preventDefault();
-        inputRef.current?.focus();
-        inputRef.current?.select();
-      }
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'n') {
-        e.preventDefault();
-        handleNewAnalysis();
-      }
-      if (e.key === '?' && document.activeElement?.tagName !== 'INPUT' && document.activeElement?.tagName !== 'TEXTAREA') {
-        e.preventDefault();
-        setIsShortcutsOpen(prev => !prev);
-      }
-      if (e.key === 'Escape') {
-        setIsSettingsOpen(false);
-        setIsShortcutsOpen(false);
-        setIsUploadOpen(false);
-      }
-    };
+  const handleExportData = () => {
+    if (!queryResult || !queryResult.rows.length) {
+      showToast('No tabular query data available to export.', 'error');
+      return;
+    }
+    const filename = `omniquery_export_${Date.now()}`;
+    downloadCsv(queryResult.columns, queryResult.rows, filename);
+    showToast(`Exported ${queryResult.rows.length} rows to ${filename}.csv`, 'success');
+  };
 
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, []);
+  const handleShare = () => {
+    navigator.clipboard.writeText(window.location.href);
+    showToast('Report URL copied to clipboard!', 'success');
+  };
+
+  const activePrompts = TEMPLATE_PROMPTS[activeTemplate.toLowerCase()] || TEMPLATE_PROMPTS.saas;
 
   return (
-    <div className="flex h-screen bg-slate-50 dark:bg-[#0b0d13] text-slate-900 dark:text-slate-100 overflow-hidden font-sans selection:bg-indigo-500/20">
+    <div className="flex h-screen w-screen overflow-hidden bg-[var(--paper)] text-[var(--ink)] antialiased font-sans select-none">
       
-      {/* 1. Left Sidebar Navigation */}
+      {/* Toast Notification Deck */}
+      <ToastContainer toasts={toasts} onDismiss={dismissToast} />
+
+      {/* Navigation & Catalog Sidebar */}
       <Sidebar
         schema={schema}
         health={health}
+        activeTemplate={activeTemplate}
+        onSelectTemplate={handleSwitchTemplate}
         onSelectQuery={handleSelectQuery}
         onNewAnalysis={handleNewAnalysis}
         onOpenUpload={() => setIsUploadOpen(true)}
@@ -319,49 +358,29 @@ export const App: React.FC = () => {
         onToggleCollapse={() => setIsSidebarCollapsed(prev => !prev)}
       />
 
-      {/* 2. Main Studio Canvas */}
-      <div className="flex-1 flex flex-col h-screen overflow-hidden z-10">
+      {/* Main Analytical Stage */}
+      <div className="flex-1 flex flex-col min-w-0 h-screen overflow-hidden relative">
         
-        {/* Top Navigation Bar */}
+        {/* Top Instrumentation Bar */}
         <TopBar
           health={health}
-          isWarmingUp={isWarmingUp}
-          activeTitle={queryResult ? (queryResult.chart_spec.title || queryResult.user_query) : "Studio Analytics & Telemetry"}
+          activeTemplate={activeTemplate}
+          onSelectTemplate={handleSwitchTemplate}
+          activeTitle="OmniQuery AI · Autonomous BI"
           theme={theme}
           onToggleTheme={toggleTheme}
           onOpenSettings={() => setIsSettingsOpen(true)}
           isSidebarCollapsed={isSidebarCollapsed}
           onToggleSidebar={() => setIsSidebarCollapsed(prev => !prev)}
-          onShare={() => {
-            navigator.clipboard.writeText(window.location.href);
-            showToast("Report URL copied to clipboard");
-          }}
-          onExport={queryResult ? () => {
-            downloadCsv(queryResult.columns, queryResult.rows);
-            showToast(`Exported ${queryResult.rows.length} rows to CSV`);
-          } : undefined}
+          onShare={handleShare}
+          onExport={queryResult ? handleExportData : undefined}
           lastLatency={queryResult?.execution_time_ms}
         />
 
-        {/* Scrollable Conversational Feed */}
-        <main ref={mainRef} className="flex-1 overflow-y-auto px-4 sm:px-8 py-6 flex flex-col items-center">
-          <div className="w-full max-w-5xl xl:max-w-6xl space-y-6 pb-20">
-            
-            {/* Warming Up Notice */}
-            {isWarmingUp && !health && (
-              <div className="p-3.5 border border-[var(--gold)]/40 bg-[var(--gold-muted)] text-[var(--gold)] text-xs flex items-center justify-between gap-3 animate-fadeIn">
-                <div className="flex items-center gap-2.5 font-mono-tech text-[11px]">
-                  <span className="relative flex h-2 w-2 flex-shrink-0">
-                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[var(--gold)] opacity-75" />
-                    <span className="relative inline-flex rounded-full h-2 w-2 bg-[var(--gold)]" />
-                  </span>
-                  <span>
-                    <strong>CLOUD INSTANCE WARMING UP:</strong> Render container waking up (~30s). Live queries will execute smoothly as soon as connected.
-                  </span>
-                </div>
-              </div>
-            )}
-            
+        {/* Scrollable Canvas Area */}
+        <main ref={mainRef} className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8 flex justify-center">
+          <div className="w-full max-w-4xl xl:max-w-5xl space-y-6">
+
             {/* User Inquiry Decision Guide / Header */}
             {(queryResult || isStreaming) && (
               <div className="border border-[var(--line-strong)] bg-[var(--panel-card)] p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 animate-fadeIn">
@@ -376,18 +395,18 @@ export const App: React.FC = () => {
                 </div>
 
                 <div className="font-mono-tech text-[9px] tracking-wider uppercase text-[var(--muted)] flex items-center gap-2 border-t sm:border-t-0 sm:border-l border-[var(--line)] pt-2 sm:pt-0 sm:pl-4 self-start sm:self-auto">
-                  <span className={isStreaming ? "text-[var(--accent)] font-semibold" : "text-[var(--muted-dim)]"}>1 Ingest</span>
+                  <span className={isStreaming ? "text-[var(--accent)] font-semibold" : "text-[var(--muted-dim)]"}>1 Introspect</span>
                   <span className="text-[var(--line-strong)]">/</span>
                   <span className={isStreaming ? "text-[var(--accent)] font-semibold" : "text-[var(--muted-dim)]"}>2 Plan SQL</span>
                   <span className="text-[var(--line-strong)]">/</span>
-                  <span className={!isStreaming && queryResult ? "text-[var(--accent)] font-bold" : "text-[var(--muted-dim)]"}>3 Verify OLAP</span>
+                  <span className={!isStreaming && queryResult ? "text-[var(--accent)] font-bold" : "text-[var(--muted-dim)]"}>3 Verify DuckDB</span>
                 </div>
               </div>
             )}
 
             {/* Executive Analysis Notice Card */}
             {error && (() => {
-              const { friendly, technical } = sanitizeErrorMessage(error);
+              const { friendly } = sanitizeErrorMessage(error);
               return (
                 <div className="p-4 sm:p-5 border border-[var(--coral)]/40 bg-[var(--panel-card)] space-y-3.5 animate-fadeIn">
                   <div className="flex items-start gap-3">
@@ -415,30 +434,12 @@ export const App: React.FC = () => {
                     </button>
                     <button
                       type="button"
-                      onClick={() => handleSelectQuery(CURATED_PROMPTS[1].query)}
+                      onClick={() => handleSelectQuery(activePrompts[0].query)}
                       className="px-3 py-1.5 border border-[var(--line)] hover:border-[var(--accent)] bg-[var(--panel-card)] text-[var(--muted)] hover:text-[var(--ink)] text-[10px] font-mono-tech uppercase tracking-wider transition-colors"
                     >
-                      Try Telemetry Prompt
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleSelectQuery(CURATED_PROMPTS[0].query)}
-                      className="px-3 py-1.5 border border-[var(--line)] hover:border-[var(--accent)] bg-[var(--panel-card)] text-[var(--muted)] hover:text-[var(--ink)] text-[10px] font-mono-tech uppercase tracking-wider transition-colors"
-                    >
-                      Try Box Office Prompt
+                      Try Primary Prompt
                     </button>
                   </div>
-
-                  {technical && (
-                    <details className="pt-1 text-[10px] font-mono-tech text-[var(--muted)]">
-                      <summary className="cursor-pointer hover:text-[var(--ink)] transition-colors">
-                        Diagnostic details [+]
-                      </summary>
-                      <pre className="mt-2 p-2.5 border border-[var(--line)] bg-[var(--paper)] text-[10px] font-mono-tech text-[var(--muted)] overflow-x-auto whitespace-pre-wrap">
-                        {technical}
-                      </pre>
-                    </details>
-                  )}
                 </div>
               );
             })()}
@@ -465,15 +466,15 @@ export const App: React.FC = () => {
                 <div className="space-y-4 max-w-3xl">
                   <div className="flex items-center gap-2.5 font-mono-tech text-[10px] tracking-[0.14em] uppercase text-[var(--accent)]">
                     <span className="h-1.5 w-1.5 rounded-full bg-[var(--accent)] animate-signal" />
-                    <span>ANALYTICAL INSTRUMENT · CLICKHOUSE GCP · 30,000 RECORDS</span>
+                    <span>AUTONOMOUS BI · EMBEDDED DUCKDB OLAP · ZERO-COST</span>
                   </div>
                   
                   <h1 className="text-3xl sm:text-5xl lg:text-6xl font-light tracking-[-0.05em] text-[var(--ink-bright)] leading-[0.96]">
-                    Interrogate the data<br className="hidden sm:inline" /> before you commit.
+                    Autonomous intelligence<br className="hidden sm:inline" /> over any tabular data.
                   </h1>
                   
                   <p className="text-xs sm:text-sm text-[var(--muted)] max-w-xl font-normal leading-relaxed pt-1">
-                    Instant natural language intelligence across theatrical gross, edge CDN telemetry, and audience sentiment. ClickHouse OLAP executes your queries in milliseconds with mathematical proof.
+                    Instant natural language SQL synthesis, auto-charting, and self-healing analysis across SaaS subscriptions, E-Commerce transactions, and API telemetry. Powered by embedded DuckDB with zero cloud bills.
                   </p>
                 </div>
 
@@ -481,7 +482,7 @@ export const App: React.FC = () => {
                 <div className="space-y-4">
                   <div className="flex items-center justify-between border-b border-[var(--line)] pb-2.5">
                     <span className="font-mono-tech text-[10px] tracking-wider uppercase text-[var(--muted)] font-medium">
-                      Curated Studio Benchmarks
+                      Starter Benchmarks ({activeTemplate.toUpperCase()})
                     </span>
                     <span className="font-mono-tech text-[9px] tracking-widest uppercase text-[var(--accent)]">
                       Ready to Run
@@ -490,7 +491,7 @@ export const App: React.FC = () => {
 
                   {/* 3 Curated Prompt Cards */}
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                    {CURATED_PROMPTS.map((item, idx) => {
+                    {activePrompts.map((item, idx) => {
                       const IconComponent = item.icon;
                       return (
                         <button
@@ -531,7 +532,7 @@ export const App: React.FC = () => {
           </div>
         </main>
 
-        {/* 3. Bottom Input Dock (Elsewhere Instrument Console) */}
+        {/* Bottom Input Dock */}
         <footer className="p-4 sm:p-5 border-t border-[var(--line)] bg-[var(--paper)]/95 backdrop-blur-xl flex-shrink-0 flex justify-center">
           <div className="w-full max-w-4xl xl:max-w-5xl">
             <form
@@ -544,7 +545,7 @@ export const App: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setIsUploadOpen(true)}
-                title="Upload custom dataset"
+                title="Upload custom dataset (CSV, Parquet, JSON, Excel)"
                 className="p-2 text-[var(--muted)] hover:text-[var(--accent)] hover:bg-[var(--panel-card)] border border-transparent hover:border-[var(--line)] transition-colors"
               >
                 <Upload className="h-3.5 w-3.5" />
@@ -555,61 +556,32 @@ export const App: React.FC = () => {
                 type="text"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Ask about theatrical revenue, streaming QoS, or audience feedback..."
+                placeholder="Ask anything about MRR, orders, API latency, or uploaded data..."
                 disabled={isStreaming}
                 className="flex-1 text-xs sm:text-sm text-[var(--ink)] placeholder-[var(--muted-dim)] bg-transparent focus:outline-none px-2"
               />
 
-              {query && !isStreaming && (
-                <button
-                  type="button"
-                  onClick={() => setQuery('')}
-                  className="text-[var(--muted)] hover:text-[var(--ink)] p-1.5"
-                >
-                  <X className="h-3.5 w-3.5" />
-                </button>
-              )}
-
-              {turnCount > 0 && (
-                <button
-                  type="button"
-                  onClick={handleNewAnalysis}
-                  title="Active conversation memory. Click to reset thread."
-                  className="hidden sm:flex items-center gap-1.5 px-2 py-1 border border-[var(--accent)] bg-[var(--accent-muted)] font-mono-tech text-[9px] uppercase tracking-wider text-[var(--ink-bright)] hover:border-[var(--coral)] hover:text-[var(--coral)] transition-colors"
-                >
-                  <span className="h-1.5 w-1.5 rounded-full bg-[var(--accent)] animate-pulse" />
-                  <span>Turn {turnCount} (Reset ↺)</span>
-                </button>
-              )}
-
-              <div className="hidden sm:flex items-center gap-1.5 px-2 py-1 border border-[var(--line)] bg-[var(--panel-card)] font-mono-tech text-[9px] uppercase tracking-wider text-[var(--muted)]">
-                <span>GEMINI 3.6 FLASH</span>
-              </div>
-
               <button
                 type="submit"
-                disabled={isStreaming || !query.trim()}
-                className="px-3.5 py-1.5 bg-[var(--ink-bright)] text-[var(--paper)] hover:bg-[var(--accent)] font-mono-tech text-[10px] font-semibold uppercase tracking-wider flex items-center gap-1.5 transition-all disabled:opacity-30 disabled:pointer-events-none flex-shrink-0"
+                disabled={!query.trim() || isStreaming}
+                className="p-2 bg-[var(--ink-bright)] text-[var(--paper)] hover:bg-[var(--accent)] transition-all disabled:opacity-20 flex-shrink-0"
+                title="Run Query (Enter)"
               >
-                <span>Run</span>
-                <CornerDownLeft className="h-3 w-3" />
+                <CornerDownLeft className="h-3.5 w-3.5" />
               </button>
             </form>
-
-            <div className="flex items-center justify-between px-1 pt-2 font-mono-tech text-[9px] uppercase tracking-wider text-[var(--muted)]">
-              <span>ClickHouse Cloud OLAP · Cluster Connected</span>
-              <span className="hidden sm:inline">Press <kbd className="font-mono-tech bg-[var(--panel-card)] border border-[var(--line)] px-1 py-0.5 text-[var(--ink)]">↵ Return</kbd> to analyze</span>
-            </div>
           </div>
         </footer>
 
       </div>
 
-      {/* Modals & Dialogs */}
+      {/* Global Modals */}
       <SettingsModal
         isOpen={isSettingsOpen}
         onClose={() => setIsSettingsOpen(false)}
-        onSave={() => fetchHealthAndSchema()}
+        onSave={() => {
+          showToast('Configuration updated.', 'info');
+        }}
       />
 
       <KeyboardShortcutsModal
@@ -621,18 +593,15 @@ export const App: React.FC = () => {
         isOpen={isUploadOpen}
         onClose={() => setIsUploadOpen(false)}
         onUploadSuccess={(tableName) => {
+          setIsUploadOpen(false);
+          showToast(`Ingested table '${tableName}'. Ready for querying!`, 'success');
           fetchHealthAndSchema();
-          showToast(`Ingested table '${tableName}' into ClickHouse!`);
-          handleSelectQuery(`Show overview and column statistics for ${tableName}`);
+          handleSelectQuery(`Analyze records and key statistics from ${tableName}`);
         }}
       />
 
-      {/* Toast Notification Container */}
-      <ToastContainer toasts={toasts} onDismiss={dismissToast} />
     </div>
   );
 };
 
 export default App;
-
-

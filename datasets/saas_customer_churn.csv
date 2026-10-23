@@ -1,0 +1,13 @@
+customer_id,company_name,plan_tier,monthly_recurring_revenue,active_seats,contract_term,churn_risk_pct,primary_use_case,account_executive
+CUST-001,Acme Technologies,Enterprise,4500.00,120,Annual,12.5,Autonomous BI,Sarah Jenkins
+CUST-002,Global Logistics Corp,Enterprise,9200.00,340,Multi-Year,8.1,Fleet Telemetry,Marcus Vance
+CUST-003,Starlight Media,Pro,499.00,25,Monthly,48.2,Marketing Analytics,Sarah Jenkins
+CUST-004,FinEdge Software,Enterprise,6800.00,180,Annual,15.4,Financial Modeling,David Zhao
+CUST-005,Pulse Commerce,Pro,299.00,15,Monthly,72.0,Store Attribution,Elena Rostova
+CUST-006,Apex Healthcare,Enterprise,12500.00,500,Annual,5.0,Patient Ingestion,David Zhao
+CUST-007,Nexus Retail,Starter,89.00,5,Monthly,81.4,Inventory Sync,Elena Rostova
+CUST-008,Horizon Robotics,Pro,399.00,20,Annual,22.1,Sensor Stream,Marcus Vance
+CUST-009,Vanguard Labs,Enterprise,5400.00,140,Annual,18.9,Genomic Research,Sarah Jenkins
+CUST-010,Echo Stream Networks,Pro,450.00,22,Monthly,64.3,QoS Monitoring,Marcus Vance
+CUST-011,Beacon Analytics,Starter,99.00,6,Monthly,91.0,Ad Tracking,Elena Rostova
+CUST-012,Zenith Security,Enterprise,8100.00,210,Annual,9.4,Threat Telemetry,David Zhao

@@ -41,7 +41,9 @@ export interface HealthResponse {
   status: string;
   service: string;
   database_mode: string;
-  is_cloud_clickhouse: boolean;
+  is_cloud_clickhouse?: boolean;
+  active_template?: string;
+  available_templates?: string[];
   gemini_active: boolean;
   model: string;
 }
@@ -54,7 +56,9 @@ export interface TableInfo {
 
 export interface SchemaResponse {
   mode: string;
-  is_cloud_clickhouse: boolean;
+  is_cloud_clickhouse?: boolean;
+  active_template?: string;
+  available_templates?: string[];
   tables: Record<string, TableInfo>;
 }
 

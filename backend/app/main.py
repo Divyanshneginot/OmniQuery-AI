@@ -14,7 +14,7 @@ logger = logging.getLogger("omniquery")
 
 app = FastAPI(
     title="OmniQuery AI API",
-    description="Autonomous Real-Time Data Analyst powered by Gemini and ClickHouse",
+    description="Autonomous Real-Time Data Analyst powered by Gemini and DuckDB",
     version="1.0.0"
 )
 

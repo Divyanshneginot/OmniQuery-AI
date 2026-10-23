@@ -15,7 +15,7 @@ export const KeyboardShortcutsModal: React.FC<KeyboardShortcutsModalProps> = ({
   const shortcuts = [
     { key: "⌘ / Ctrl + K", desc: "Focus natural language prompt input" },
     { key: "⌘ / Ctrl + N", desc: "Start new analysis thread" },
-    { key: "↵ Return", desc: "Execute query across ClickHouse OLAP" },
+    { key: "↵ Return", desc: "Execute query across DuckDB OLAP" },
     { key: "?", desc: "Toggle keyboard shortcuts guide" },
     { key: "Esc", desc: "Dismiss active dialog" }
   ];

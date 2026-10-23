@@ -51,7 +51,7 @@ export const AgentTraceLog: React.FC<AgentTraceLogProps> = ({ steps, isStreaming
           {isStreaming ? (
             <span className="flex items-center gap-2 text-[var(--accent)] font-mono-tech text-[10px] uppercase tracking-wider px-2 py-0.5 border border-[var(--accent)]/30 bg-[var(--accent-muted)]">
               <span className="h-1.5 w-1.5 rounded-full bg-[var(--accent)] animate-signal flex-shrink-0" />
-              <span className="truncate max-w-[240px]">{steps[steps.length - 1]?.message || "Analyzing ClickHouse..."}</span>
+              <span className="truncate max-w-[240px]">{steps[steps.length - 1]?.message || "Analyzing DuckDB..."}</span>
             </span>
           ) : (
             <span className="flex items-center gap-1.5 text-[var(--success)] font-mono-tech text-[10px] uppercase tracking-wider px-2 py-0.5 border border-[var(--success)]/30 bg-[var(--success)]/10">

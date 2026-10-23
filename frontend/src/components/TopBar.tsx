@@ -1,10 +1,11 @@
 import React from 'react';
-import { Settings, Sun, Moon, Menu, Share2, Download } from 'lucide-react';
+import { Settings, Sun, Moon, Menu, Share2, Download, Layers } from 'lucide-react';
 import type { HealthResponse, ThemeMode } from '../types';
 
 interface TopBarProps {
   health: HealthResponse | null;
-  isWarmingUp?: boolean;
+  activeTemplate?: string;
+  onSelectTemplate?: (template: string) => void;
   activeTitle?: string;
   theme: ThemeMode;
   onToggleTheme: () => void;
@@ -18,8 +19,9 @@ interface TopBarProps {
 
 export const TopBar: React.FC<TopBarProps> = ({
   health,
-  isWarmingUp = false,
-  activeTitle = 'Studio Analytics & Telemetry',
+  activeTemplate = 'saas',
+  onSelectTemplate,
+  activeTitle = 'Autonomous BI & Data Analyst',
   theme,
   onToggleTheme,
   onOpenSettings,
@@ -58,10 +60,29 @@ export const TopBar: React.FC<TopBarProps> = ({
         </div>
       </div>
 
-      {/* Center Instrument Tag (Elsewhere signature) */}
+      {/* Center Template Switcher / Instrument Tag */}
       <div className="hidden md:flex items-center gap-2 font-mono-tech text-[10px] tracking-[0.14em] uppercase text-[var(--muted)]">
-        <span className="h-1.5 w-1.5 rounded-full bg-[var(--accent)]" />
-        <span>ANALYTICAL INSTRUMENT · CLICKHOUSE</span>
+        {onSelectTemplate && (
+          <div className="flex items-center border border-[var(--line)] bg-[var(--panel)] p-0.5">
+            <span className="px-2 py-1 text-[var(--muted)] flex items-center gap-1">
+              <Layers className="h-3 w-3 text-[var(--accent)]" />
+              <span>TEMPLATE:</span>
+            </span>
+            {['saas', 'ecommerce', 'telemetry'].map((tmpl) => (
+              <button
+                key={tmpl}
+                onClick={() => onSelectTemplate(tmpl)}
+                className={`px-2 py-1 transition-all ${
+                  activeTemplate.toLowerCase() === tmpl
+                    ? 'bg-[var(--accent)] text-[var(--paper)] font-semibold'
+                    : 'text-[var(--muted)] hover:text-[var(--ink-bright)]'
+                }`}
+              >
+                {tmpl.toUpperCase()}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* Right Controls */}
@@ -75,16 +96,14 @@ export const TopBar: React.FC<TopBarProps> = ({
           </div>
         )}
         
-        {/* Cluster Status Pill */}
+        {/* Engine Status Pill */}
         <div className="flex items-center gap-2 text-[10px] font-mono-tech tracking-wider uppercase text-[var(--muted)] bg-[var(--panel)] px-2.5 py-1 border border-[var(--line)]">
           <span className="relative flex h-2 w-2">
-            <span className={`animate-ping absolute inline-flex h-full w-full rounded-full opacity-75 ${health?.database_mode ? 'bg-[var(--accent)]' : 'bg-[var(--gold)]'}`} />
-            <span className={`relative inline-flex rounded-full h-2 w-2 ${health?.database_mode ? 'bg-[var(--accent)]' : 'bg-[var(--gold)]'}`} />
+            <span className={`animate-ping absolute inline-flex h-full w-full rounded-full opacity-75 ${health?.status === 'healthy' ? 'bg-[var(--accent)]' : 'bg-[var(--gold)]'}`} />
+            <span className={`relative inline-flex rounded-full h-2 w-2 ${health?.status === 'healthy' ? 'bg-[var(--accent)]' : 'bg-[var(--gold)]'}`} />
           </span>
           <span className="truncate max-w-[140px] text-[var(--ink)]">
-            {health?.database_mode 
-              ? (health.is_cloud_clickhouse ? 'CLICKHOUSE GCP' : 'DUCKDB LOCAL') 
-              : (isWarmingUp ? 'WAKING CLOUD...' : 'OFFLINE')}
+            {health?.database_mode ? 'DUCKDB (ZERO-COST)' : 'OFFLINE'}
           </span>
         </div>
 
@@ -129,8 +148,8 @@ export const TopBar: React.FC<TopBarProps> = ({
         {/* Settings Button */}
         <button
           onClick={onOpenSettings}
-          className="p-1.5 border border-[var(--line)] hover:border-[var(--acid)] bg-[var(--panel)] text-[var(--muted)] hover:text-[var(--ink-bright)] transition-all"
-          title="Configure API Keys & Settings"
+          className="p-1.5 border border-[var(--line)] hover:border-[var(--accent)] bg-[var(--panel)] text-[var(--muted)] hover:text-[var(--ink-bright)] transition-all"
+          title="Configure Engine & API Settings"
           aria-label="Settings"
         >
           <Settings className="h-3.5 w-3.5" />
@@ -139,5 +158,3 @@ export const TopBar: React.FC<TopBarProps> = ({
     </header>
   );
 };
-
-
