@@ -12,6 +12,9 @@ from app.agent.orchestrator import agent_orchestrator
 
 router = APIRouter()
 
+MAX_FILE_SIZE = 50 * 1024 * 1024      # 50MB
+MAX_BATCH_SIZE = 200 * 1024 * 1024    # 200MB
+
 
 class QueryRequest(BaseModel):
     query: str
@@ -140,11 +143,23 @@ def execute_raw_sql(req: RawSqlRequest):
 
 @router.post("/dataset/upload")
 async def upload_dataset(file: UploadFile = File(...)):
+    if file.size and file.size > MAX_FILE_SIZE:
+        raise HTTPException(
+            status_code=413,
+            detail=f"File size exceeds maximum allowed limit of {MAX_FILE_SIZE // (1024 * 1024)}MB."
+        )
+
     filename = file.filename or "custom_dataset.csv"
     table_name = filename.rsplit('.', 1)[0]
     
+    contents = await file.read()
+    if len(contents) > MAX_FILE_SIZE:
+        raise HTTPException(
+            status_code=413,
+            detail=f"File size exceeds maximum allowed limit of {MAX_FILE_SIZE // (1024 * 1024)}MB."
+        )
+
     try:
-        contents = await file.read()
         lower_name = filename.lower()
         if lower_name.endswith(".csv") or lower_name.endswith(".txt"):
             df = pd.read_csv(io.BytesIO(contents))
@@ -163,6 +178,8 @@ async def upload_dataset(file: UploadFile = File(...)):
             "message": f"Successfully ingested {res['row_count']} rows into DuckDB table '{res['table_name']}'",
             "dataset": res
         }
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=400, detail=f"Failed to parse and ingest dataset: {str(e)}")
 
@@ -174,14 +191,43 @@ async def upload_batch_datasets(files: List[UploadFile] = File(...)):
     if len(files) > 10:
         raise HTTPException(status_code=400, detail="Batch size exceeds limit of 10 files.")
 
+    initial_total_size = sum(f.size for f in files if f.size)
+    if initial_total_size > MAX_BATCH_SIZE:
+        raise HTTPException(
+            status_code=413,
+            detail=f"Batch size exceeds maximum limit of {MAX_BATCH_SIZE // (1024 * 1024)}MB."
+        )
+
     datasets: List[Tuple[str, pd.DataFrame]] = []
     total_rows = 0
+    total_batch_bytes = 0
 
     for file in files:
         filename = file.filename or "dataset.csv"
         table_name = filename.rsplit('.', 1)[0]
+
+        if file.size and file.size > MAX_FILE_SIZE:
+            raise HTTPException(
+                status_code=413,
+                detail=f"File '{filename}' exceeds maximum allowed limit of {MAX_FILE_SIZE // (1024 * 1024)}MB."
+            )
+
+        contents = await file.read()
+        file_len = len(contents)
+        if file_len > MAX_FILE_SIZE:
+            raise HTTPException(
+                status_code=413,
+                detail=f"File '{filename}' exceeds maximum allowed limit of {MAX_FILE_SIZE // (1024 * 1024)}MB."
+            )
+
+        total_batch_bytes += file_len
+        if total_batch_bytes > MAX_BATCH_SIZE:
+            raise HTTPException(
+                status_code=413,
+                detail=f"Total batch size exceeds maximum limit of {MAX_BATCH_SIZE // (1024 * 1024)}MB."
+            )
+
         try:
-            contents = await file.read()
             lower_name = filename.lower()
             if lower_name.endswith(".csv") or lower_name.endswith(".txt"):
                 df = pd.read_csv(io.BytesIO(contents))
@@ -196,6 +242,8 @@ async def upload_batch_datasets(files: List[UploadFile] = File(...)):
 
             datasets.append((table_name, df))
             total_rows += len(df)
+        except HTTPException:
+            raise
         except Exception as e:
             raise HTTPException(status_code=400, detail=f"Failed to parse file '{filename}': {str(e)}")
 

@@ -3,6 +3,7 @@ import json
 import logging
 import os
 import re
+import socket
 import threading
 import time
 import urllib.parse
@@ -23,7 +24,30 @@ DANGEROUS_SQL_PATTERN = re.compile(
     re.IGNORECASE
 )
 
+LOCAL_FILE_ACCESS_PATTERN = re.compile(
+    r'\b(read_csv|read_csv_auto|read_parquet|read_json|read_json_auto|read_ndjson|read_text|read_blob|scan_csv|scan_parquet)\b'
+    r'|(?:\bFROM\s+\'[^\']*\')'
+    r'|[a-zA-Z]:[\\\/]'
+    r'|\/etc\/'
+    r'|win\.ini',
+    re.IGNORECASE
+)
+
 ALLOWED_VERBS = {"SELECT", "WITH", "SHOW", "DESCRIBE", "EXPLAIN", "SUMMARIZE"}
+
+BLOCKED_IP_NETWORKS = [
+    ipaddress.ip_network("127.0.0.0/8"),      # Loopback
+    ipaddress.ip_network("10.0.0.0/8"),       # Private Class A
+    ipaddress.ip_network("172.16.0.0/12"),    # Private Class B
+    ipaddress.ip_network("192.168.0.0/16"),   # Private Class C
+    ipaddress.ip_network("169.254.0.0/16"),   # Link-Local / Cloud metadata (AWS/GCP/Azure)
+    ipaddress.ip_network("100.64.0.0/10"),    # Carrier-grade NAT
+    ipaddress.ip_network("0.0.0.0/8"),        # This host / current network
+    ipaddress.ip_network("::1/128"),          # IPv6 loopback
+    ipaddress.ip_network("fe80::/10"),        # IPv6 link-local
+    ipaddress.ip_network("fc00::/7"),         # IPv6 unique local (ULA)
+    ipaddress.ip_network("::/128"),           # IPv6 unspecified
+]
 
 
 def sanitize_db_error(error: Any) -> str:
@@ -35,8 +59,18 @@ def sanitize_db_error(error: Any) -> str:
     return msg
 
 
+def is_ip_blocked(ip: Any) -> bool:
+    """Returns True if the IP address belongs to private, loopback, link-local, multicast, or cloud metadata ranges."""
+    if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_multicast or ip.is_unspecified or ip.is_reserved:
+        return True
+    for network in BLOCKED_IP_NETWORKS:
+        if ip in network:
+            return True
+    return False
+
+
 def is_safe_remote_url(url: str) -> bool:
-    """SSRF validation helper: ensures scheme is http/https and host does not target loopback/private IP spaces."""
+    """SSRF validation helper: ensures scheme is http/https and host does not target loopback/private/metadata IP spaces."""
     try:
         parsed = urllib.parse.urlparse(url)
         scheme = parsed.scheme.lower()
@@ -54,12 +88,27 @@ def is_safe_remote_url(url: str) -> bool:
         if hostname_lower.endswith(".local") or hostname_lower.endswith(".internal"):
             return False
 
+        # Direct IP address validation
         try:
             ip = ipaddress.ip_address(hostname_lower)
-            if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_unspecified or ip.is_reserved:
+            if is_ip_blocked(ip):
                 return False
         except ValueError:
             pass
+
+        # Resolve hostname via socket.getaddrinfo to validate all resolved IP addresses
+        try:
+            addr_info = socket.getaddrinfo(hostname, None)
+            if not addr_info:
+                return False
+            for entry in addr_info:
+                sockaddr = entry[4]
+                ip_str = sockaddr[0]
+                ip = ipaddress.ip_address(ip_str)
+                if is_ip_blocked(ip):
+                    return False
+        except (socket.gaierror, ValueError):
+            return False
 
         return True
     except Exception:
@@ -85,6 +134,17 @@ class DuckDBEngine:
             self.conn.execute("LOAD json;")
         except Exception:
             pass
+        try:
+            self.conn.execute("INSTALL httpfs;")
+            self.conn.execute("LOAD httpfs;")
+        except Exception:
+            pass
+
+        if self.db_path == ":memory:":
+            try:
+                self.conn.execute("SET disabled_filesystems = 'LocalFileSystem';")
+            except Exception as e:
+                logger.warning(f"Could not disable LocalFileSystem on startup: {e}")
 
         self.load_template(self.active_template)
 
@@ -181,6 +241,11 @@ class DuckDBEngine:
                 f"Only read-only analytical queries are permitted."
             )
 
+        if LOCAL_FILE_ACCESS_PATTERN.search(stripped_sql):
+            raise ValueError(
+                "Security Policy: Access to local filesystem or file-reading functions is disallowed."
+            )
+
         first_token = stripped_sql.split()[0].upper()
         if first_token not in ALLOWED_VERBS:
             raise ValueError(
@@ -209,6 +274,11 @@ class DuckDBEngine:
                     "database_mode": self.mode,
                 }
             except Exception as e:
+                err_str = str(e)
+                if "LocalFileSystem" in err_str or "Permission Error" in err_str:
+                    raise ValueError(
+                        f"Security Policy: Local filesystem access is disabled by configuration: {err_str}"
+                    )
                 logger.error(f"DuckDB query execution error: {e}")
                 raise e
 
@@ -282,6 +352,17 @@ class DuckDBEngine:
                 self.conn.execute("LOAD json;")
             except Exception:
                 pass
+            try:
+                self.conn.execute("INSTALL httpfs;")
+                self.conn.execute("LOAD httpfs;")
+            except Exception:
+                pass
+
+            if db_path == ":memory:":
+                try:
+                    self.conn.execute("SET disabled_filesystems = 'LocalFileSystem';")
+                except Exception as e:
+                    logger.warning(f"Could not disable LocalFileSystem: {e}")
 
             if db_path == ":memory:":
                 self.mode = "Embedded DuckDB (Zero-Cost)"
