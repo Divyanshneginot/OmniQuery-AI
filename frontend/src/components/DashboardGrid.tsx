@@ -32,6 +32,7 @@ interface DashboardGridProps {
   onClearAll: () => void;
   onDrilldown: (query: string) => void;
   onSwitchToWorkbench: () => void;
+  activeTemplate?: string;
 }
 
 const PALETTE = ['#38bdf8', '#818cf8', '#34d399', '#fbbf24', '#f43f5e', '#a78bfa'];
@@ -93,7 +94,8 @@ export const DashboardGrid: React.FC<DashboardGridProps> = ({
   onRemoveCard,
   onClearAll,
   onDrilldown,
-  onSwitchToWorkbench
+  onSwitchToWorkbench,
+  activeTemplate
 }) => {
   const renderCardChart = (card: PinnedDashboardCard) => {
     const { chart_type, rows, columns, chart_spec } = card;
@@ -381,10 +383,15 @@ export const DashboardGrid: React.FC<DashboardGridProps> = ({
                 <div className="p-4 border-b border-[var(--line)] space-y-2 bg-[var(--panel)]">
                   <div className="flex items-start justify-between gap-2">
                     <div className="space-y-0.5 flex-1 min-w-0">
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-2 flex-wrap">
                         <span className="font-mono-tech text-[9px] uppercase tracking-wider px-1.5 py-0.5 border border-[var(--line)] bg-[var(--panel-input)] text-[var(--accent)] font-semibold">
                           {card.chart_type}
                         </span>
+                        {card.template && activeTemplate && card.template.toLowerCase() !== activeTemplate.toLowerCase() && (
+                          <span className="font-mono-tech text-[9px] uppercase tracking-wider px-1.5 py-0.5 border border-[var(--coral)]/50 bg-[var(--coral)]/10 text-[var(--coral)] font-medium">
+                            From {card.template.toUpperCase()}
+                          </span>
+                        )}
                         <span className="font-mono-tech text-[9px] text-[var(--muted)] flex items-center gap-1">
                           <Clock className="h-2.5 w-2.5" />
                           {formatPinnedDate(card.pinnedAt)}
@@ -397,9 +404,21 @@ export const DashboardGrid: React.FC<DashboardGridProps> = ({
 
                     <div className="flex items-center gap-1 flex-shrink-0">
                       <button
-                        onClick={() => onDrilldown(card.user_query)}
-                        className="p-1.5 border border-[var(--line)] hover:border-[var(--accent)] bg-[var(--panel-input)] text-[var(--muted)] hover:text-[var(--accent)] transition-colors"
-                        title="Drill down in Studio Workbench"
+                        onClick={() => {
+                          if (card.template && activeTemplate && card.template.toLowerCase() !== activeTemplate.toLowerCase()) return;
+                          onDrilldown(card.user_query);
+                        }}
+                        disabled={Boolean(card.template && activeTemplate && card.template.toLowerCase() !== activeTemplate.toLowerCase())}
+                        className={`p-1.5 border transition-colors ${
+                          card.template && activeTemplate && card.template.toLowerCase() !== activeTemplate.toLowerCase()
+                            ? 'opacity-40 cursor-not-allowed border-[var(--line)] bg-[var(--panel-input)] text-[var(--muted)]'
+                            : 'border-[var(--line)] hover:border-[var(--accent)] bg-[var(--panel-input)] text-[var(--muted)] hover:text-[var(--accent)]'
+                        }`}
+                        title={
+                          card.template && activeTemplate && card.template.toLowerCase() !== activeTemplate.toLowerCase()
+                            ? `Requires ${card.template.toUpperCase()} template`
+                            : 'Drill down in Studio Workbench'
+                        }
                         aria-label="Drill down query"
                       >
                         <ArrowUpRight className="h-3 w-3" />
@@ -447,13 +466,19 @@ export const DashboardGrid: React.FC<DashboardGridProps> = ({
                         {card.execution_time_ms} ms
                       </span>
                     )}
-                    <button
-                      onClick={() => onDrilldown(card.user_query)}
-                      className="text-[var(--ink-bright)] hover:text-[var(--accent)] hover:underline flex items-center gap-0.5"
-                    >
-                      <span>Drilldown</span>
-                      <ArrowUpRight className="h-2.5 w-2.5" />
-                    </button>
+                    {card.template && activeTemplate && card.template.toLowerCase() !== activeTemplate.toLowerCase() ? (
+                      <span className="text-[var(--muted)] text-[9px] cursor-not-allowed">
+                        Switch to {card.template.toUpperCase()}
+                      </span>
+                    ) : (
+                      <button
+                        onClick={() => onDrilldown(card.user_query)}
+                        className="text-[var(--ink-bright)] hover:text-[var(--accent)] hover:underline flex items-center gap-0.5"
+                      >
+                        <span>Drilldown</span>
+                        <ArrowUpRight className="h-2.5 w-2.5" />
+                      </button>
+                    )}
                   </div>
                 </div>
               </div>

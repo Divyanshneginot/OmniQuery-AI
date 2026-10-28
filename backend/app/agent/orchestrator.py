@@ -1,6 +1,6 @@
 import copy
 import warnings
-warnings.filterwarnings("ignore")
+warnings.filterwarnings("ignore", category=DeprecationWarning)
 
 import os
 import re
@@ -145,8 +145,56 @@ class AgentOrchestrator:
                     target_chart = "metric_cards"
 
                 updated_payload = copy.deepcopy(last_payload)
-                updated_payload["chart_spec"]["chart_type"] = target_chart
                 updated_payload["user_query"] = user_query
+
+                rows = updated_payload.get("rows", [])
+                cols = updated_payload.get("columns", [])
+                numeric_cols = [c for c in cols if any(isinstance(r.get(c), (int, float)) for r in rows)] if rows else []
+
+                is_valid = True
+                reject_reason = ""
+                if target_chart in ("line", "area"):
+                    if len(rows) < 2:
+                        is_valid = False
+                        reject_reason = f"Cannot switch to {target_chart.title()} chart: requires at least 2 data points (current: {len(rows)})."
+                    elif not numeric_cols:
+                        is_valid = False
+                        reject_reason = f"Cannot switch to {target_chart.title()} chart: no numeric value columns found in dataset."
+                elif target_chart == "pie":
+                    if len(rows) < 2 or len(rows) > 15:
+                        is_valid = False
+                        reject_reason = f"Pie charts require between 2 and 15 proportional slices (current: {len(rows)} rows)."
+                    elif not numeric_cols:
+                        is_valid = False
+                        reject_reason = "Cannot switch to Pie chart: no numeric metrics available for slice proportions."
+                elif target_chart == "bar":
+                    if not rows:
+                        is_valid = False
+                        reject_reason = "Cannot switch to Bar chart: dataset is empty."
+                    elif not numeric_cols:
+                        is_valid = False
+                        reject_reason = "Cannot switch to Bar chart: no numeric value columns found."
+
+                if not is_valid:
+                    yield {
+                        "type": "step",
+                        "step": "visualization_synthesis",
+                        "status": "completed",
+                        "message": f"Chart morph note: {reject_reason}"
+                    }
+                    updated_payload["chart_spec"]["executive_summary"] = (
+                        f"Requested {target_chart.title()} chart format. {reject_reason} Retaining active layout."
+                    )
+                    yield {
+                        "type": "complete",
+                        "payload": updated_payload
+                    }
+                    return
+
+                updated_payload["chart_spec"]["chart_type"] = target_chart
+                if numeric_cols and not updated_payload["chart_spec"].get("y_axis_keys"):
+                    updated_payload["chart_spec"]["y_axis_keys"] = numeric_cols[:3]
+                    updated_payload["chart_spec"]["series_names"] = [c.replace('_', ' ').title() for c in numeric_cols[:3]]
 
                 if isinstance(last_entry, dict) and "payload" in last_entry:
                     last_entry["payload"] = updated_payload

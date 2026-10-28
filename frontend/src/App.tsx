@@ -13,6 +13,7 @@ import { TopBar } from './components/TopBar';
 import { AgentTraceLog } from './components/AgentTraceLog';
 import { ResultsWorkbench } from './components/ResultsWorkbench';
 import { DashboardGrid } from './components/DashboardGrid';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { SettingsModal } from './components/SettingsModal';
 import { KeyboardShortcutsModal } from './components/KeyboardShortcutsModal';
 import { UploadDatasetModal } from './components/UploadDatasetModal';
@@ -226,16 +227,25 @@ export const App: React.FC = () => {
   useEffect(() => {
     let active = true;
     const poll = async () => {
-      if (!active) return;
+      if (!active || document.hidden) return;
       await fetchHealthAndSchema();
     };
     void poll();
     const timer = setInterval(() => {
       void poll();
-    }, 10000);
+    }, 15000);
+
+    const onVisibilityChange = () => {
+      if (!document.hidden && active) {
+        void fetchHealthAndSchema();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+
     return () => {
       active = false;
       clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
     };
   }, [fetchHealthAndSchema]);
 
@@ -477,16 +487,19 @@ export const App: React.FC = () => {
           <div className="w-full max-w-4xl xl:max-w-5xl space-y-6">
 
             {activeView === 'dashboard' ? (
-              <DashboardGrid
-                cards={pinnedCards}
-                onRemoveCard={handleRemovePinnedCard}
-                onClearAll={handleClearPinnedCards}
-                onDrilldown={handleDrilldown}
-                onSwitchToWorkbench={() => {
-                  setActiveView('workbench');
-                  inputRef.current?.focus();
-                }}
-              />
+              <ErrorBoundary fallbackTitle="Executive Dashboard Canvas Error">
+                <DashboardGrid
+                  cards={pinnedCards}
+                  onRemoveCard={handleRemovePinnedCard}
+                  onClearAll={handleClearPinnedCards}
+                  onDrilldown={handleDrilldown}
+                  onSwitchToWorkbench={() => {
+                    setActiveView('workbench');
+                    inputRef.current?.focus();
+                  }}
+                  activeTemplate={activeTemplate}
+                />
+              </ErrorBoundary>
             ) : (
               <>
                 {/* User Inquiry Decision Guide / Header */}
@@ -557,15 +570,17 @@ export const App: React.FC = () => {
 
             {/* Query Results & Executive Memo */}
             {queryResult && (
-              <ResultsWorkbench
-                payload={queryResult}
-                onSelectFollowup={handleSelectQuery}
-                onDrilldown={handleSelectQuery}
-                isLoading={isStreaming}
-                onShowToast={showToast}
-                onPinCard={handlePinCard}
-                isPinned={isCurrentResultPinned}
-              />
+              <ErrorBoundary fallbackTitle="Results Workbench Visualization Error">
+                <ResultsWorkbench
+                  payload={queryResult}
+                  onSelectFollowup={handleSelectQuery}
+                  onDrilldown={handleSelectQuery}
+                  isLoading={isStreaming}
+                  onShowToast={showToast}
+                  onPinCard={handlePinCard}
+                  isPinned={isCurrentResultPinned}
+                />
+              </ErrorBoundary>
             )}
 
             {/* Empty State / Editorial Hero */}
