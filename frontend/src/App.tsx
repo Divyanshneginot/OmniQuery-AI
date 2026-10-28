@@ -142,13 +142,29 @@ export const App: React.FC = () => {
     }
   });
 
+  const MAX_PINNED_CARDS = 20;
+
+  const [toasts, setToasts] = useState<ToastMessage[]>([]);
+
+  const showToast = useCallback((message: string, type: 'success' | 'error' | 'info' = 'success') => {
+    const id = `${Date.now()}-${Math.random()}`;
+    setToasts(prev => [...prev, { id, message, type }]);
+  }, []);
+
+  const dismissToast = useCallback((id: string) => {
+    setToasts(prev => prev.filter(t => t.id !== id));
+  }, []);
+
   useEffect(() => {
     try {
       localStorage.setItem('omniquery_pinned_cards_v1', JSON.stringify(pinnedCards));
-    } catch (e) {
-      console.warn('Failed to persist pinned cards:', e);
+    } catch (e: any) {
+      console.warn('Failed to persist pinned cards to localStorage:', e);
+      if (e?.name === 'QuotaExceededError' || e?.code === 22) {
+        showToast('Storage quota exceeded. Older pinned cards or raw rows may need clearing.', 'error');
+      }
     }
-  }, [pinnedCards]);
+  }, [pinnedCards, showToast]);
 
   // Theme & Sidebar State
   const [theme, setTheme] = useState<ThemeMode>(() => {
@@ -162,7 +178,6 @@ export const App: React.FC = () => {
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isShortcutsOpen, setIsShortcutsOpen] = useState(false);
   const [isUploadOpen, setIsUploadOpen] = useState(false);
-  const [toasts, setToasts] = useState<ToastMessage[]>([]);
 
   const inputRef = useRef<HTMLInputElement>(null);
   const mainRef = useRef<HTMLElement>(null);
@@ -182,15 +197,6 @@ export const App: React.FC = () => {
   const toggleTheme = () => {
     setTheme(prev => (prev === 'dark' ? 'light' : 'dark'));
   };
-
-  const showToast = useCallback((message: string, type: 'success' | 'error' | 'info' = 'success') => {
-    const id = `${Date.now()}-${Math.random()}`;
-    setToasts(prev => [...prev, { id, message, type }]);
-  }, []);
-
-  const dismissToast = useCallback((id: string) => {
-    setToasts(prev => prev.filter(t => t.id !== id));
-  }, []);
 
   const fetchHealthAndSchema = useCallback(async () => {
     try {
@@ -365,10 +371,11 @@ export const App: React.FC = () => {
         user_query: payload.user_query,
         chart_type: payload.chart_spec.chart_type || 'bar',
         chart_spec: payload.chart_spec,
-        rows: payload.rows,
+        rows: (payload.rows || []).slice(0, 50),
         columns: payload.columns,
         pinnedAt: new Date().toISOString(),
-        execution_time_ms: payload.execution_time_ms
+        execution_time_ms: payload.execution_time_ms,
+        template: activeTemplate
       };
 
       if (existingIdx >= 0) {
@@ -379,9 +386,9 @@ export const App: React.FC = () => {
       }
 
       showToast('Pinned to Executive Dashboard!', 'success');
-      return [newCard, ...prev];
+      return [newCard, ...prev].slice(0, MAX_PINNED_CARDS);
     });
-  }, [showToast]);
+  }, [showToast, activeTemplate]);
 
   const handleRemovePinnedCard = useCallback((id: string) => {
     setPinnedCards(prev => prev.filter(c => c.id !== id));

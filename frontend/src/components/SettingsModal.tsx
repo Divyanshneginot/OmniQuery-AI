@@ -43,12 +43,17 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, o
         throw new Error(err.detail || 'Failed to update database configuration');
       }
 
+      const configRes = await res.json();
+      if (configRes.warning) {
+        setStatusMsg({ text: configRes.warning, type: 'info' });
+      }
+
       setSaved(true);
       setTimeout(() => {
         setSaved(false);
         onSave();
         onClose();
-      }, 600);
+      }, configRes.warning ? 1500 : 600);
     } catch (err: any) {
       setStatusMsg({ text: err.message || 'Config save failed', type: 'error' });
     } finally {

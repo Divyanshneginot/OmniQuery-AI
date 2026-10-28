@@ -74,6 +74,7 @@ export interface PinnedDashboardCard {
   columns: string[];
   pinnedAt: string;
   execution_time_ms?: number;
+  template?: string;
 }
 
 export type ActiveView = 'workbench' | 'dashboard';

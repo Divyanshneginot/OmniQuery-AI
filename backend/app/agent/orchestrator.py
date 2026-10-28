@@ -171,7 +171,7 @@ class AgentOrchestrator:
             "message": "Introspecting database schema and active tables in DuckDB..."
         }
 
-        schema_summary = db_engine.get_schema_summary()
+        schema_summary = await asyncio.to_thread(db_engine.get_schema_summary)
         table_names = list(schema_summary["tables"].keys())
 
         yield {
@@ -230,7 +230,7 @@ class AgentOrchestrator:
         while attempt < max_retries:
             try:
                 attempt += 1
-                query_result = db_engine.execute_query(current_sql)
+                query_result = await asyncio.to_thread(db_engine.execute_query, current_sql)
                 execution_error = None
                 break
             except Exception as e:
@@ -282,7 +282,7 @@ class AgentOrchestrator:
         if execution_error and not query_result:
             try:
                 fallback_sql = self._generate_rule_based_sql(user_query, schema_summary)
-                query_result = db_engine.execute_query(fallback_sql)
+                query_result = await asyncio.to_thread(db_engine.execute_query, fallback_sql)
                 current_sql = fallback_sql
                 execution_error = None
                 yield {

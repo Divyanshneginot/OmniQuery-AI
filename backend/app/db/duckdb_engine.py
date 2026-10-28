@@ -340,6 +340,7 @@ class DuckDBEngine:
     def switch_storage_mode(self, db_path: str = ":memory:") -> Dict[str, Any]:
         """Safely closes existing DuckDB connection and connects to new file or memory database."""
         with self._lock:
+            cleared_custom_tables = list(self._uploaded_tables.keys())
             try:
                 self.conn.close()
             except Exception as e:
@@ -374,6 +375,10 @@ class DuckDBEngine:
 
         self.load_template(self.active_template)
 
+        warning = None
+        if cleared_custom_tables:
+            warning = f"Cleared {len(cleared_custom_tables)} uploaded dataset(s): {', '.join(cleared_custom_tables)}."
+
         logger.info(f"Switched storage mode to '{self.mode}' (path: {db_path})")
         return {
             "success": True,
@@ -381,6 +386,8 @@ class DuckDBEngine:
             "db_path": self.db_path,
             "mode": self.mode,
             "active_template": self.active_template,
+            "warning": warning,
+            "cleared_tables": cleared_custom_tables,
         }
 
     def reset_database(self) -> Dict[str, Any]:
