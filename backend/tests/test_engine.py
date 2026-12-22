@@ -133,7 +133,7 @@ async def test_orchestrator_retries_transient_503(monkeypatch):
     fake_client = MagicMock()
     fake_client.models.generate_content.side_effect = flaky_generate
     monkeypatch.setattr(agent_orchestrator, "client_initialized", True)
-    monkeypatch.setattr(agent_orchestrator, "client", fake_client)
+    monkeypatch.setattr(agent_orchestrator, "client", fake_client, raising=False)
     monkeypatch.setattr(asyncio, "sleep", fast_sleep)
 
     text = await agent_orchestrator._call_gemini_async("ping")
