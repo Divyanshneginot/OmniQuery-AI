@@ -80,7 +80,7 @@ cp .env.example .env
 Edit `backend/.env` with your Gemini API key:
 ```ini
 GEMINI_API_KEY=your_gemini_api_key_here
-GEMINI_MODEL=gemini-2.5-flash
+GEMINI_MODEL=gemini-3.5-flash-lite
 ```
 *(Note: If no API key is supplied, OmniQuery AI runs in heuristic query synthesis mode).*
 
@@ -160,7 +160,7 @@ ORDER BY p95_latency_ms DESC;
 
 ## Running Automated Tests
 
-### Backend Unit & Integration Tests (21 Tests)
+### Backend Unit & Integration Tests
 ```bash
 cd backend
 python -m pytest tests/ -v
@@ -188,7 +188,7 @@ npm run build
 | Component | Technologies |
 |---|---|
 | **Analytical Database** | Embedded DuckDB (Zero-Cost In-Process Columnar OLAP) |
-| **AI & Orchestration** | Google Gemini 2.5 Flash / Pro (`google-genai`), Pydantic |
+| **AI & Orchestration** | Google Gemini (3.5 Flash-Lite / 3.8 Flash / 4 Helium) (`google-genai`), Pydantic |
 | **API Gateway** | FastAPI, Uvicorn, SSE Starlette, Pandas, OpenPyXL |
 | **Frontend Framework** | React 19, TypeScript, Vite, Tailwind CSS |
 | **Visualizations & UI** | Recharts, Lucide Icons |

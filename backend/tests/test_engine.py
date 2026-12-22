@@ -37,9 +37,27 @@ def test_query_execution_and_latency():
     print("✓ High-speed query execution test passed!")
 
 @pytest.mark.asyncio
-async def test_agent_pipeline_streaming():
+async def test_agent_pipeline_streaming(monkeypatch):
     print("\n--- TEST 3: Multi-Step Agent Pipeline & Streaming ---")
     db_engine.load_template("saas")
+
+    async def fake_call_gemini(prompt: str, model_name=None) -> str:
+        if "chart_type" in prompt or "executive_summary" in prompt:
+            return (
+                '{"title":"MRR by Plan Tier","chart_type":"bar","x_axis_key":"plan_tier",'
+                '"y_axis_keys":["total_mrr"],"series_names":["Total MRR"],'
+                '"executive_summary":"Enterprise drives highest MRR."}'
+            )
+        return (
+            "```sql\n"
+            "SELECT plan_tier, sum(mrr) as total_mrr, count(*) as customers "
+            "FROM saas_subscriptions GROUP BY plan_tier ORDER BY total_mrr DESC;\n"
+            "```"
+        )
+
+    monkeypatch.setattr(agent_orchestrator, "client_initialized", True)
+    monkeypatch.setattr(agent_orchestrator, "_call_gemini_async", fake_call_gemini)
+
     user_query = "What is our total MRR by plan tier?"
     events = []
     async for event in agent_orchestrator.run_pipeline(user_query):
@@ -74,3 +92,81 @@ def test_dataset_upload_and_query():
     assert query_uploaded['success'] is True
     assert len(query_uploaded['rows']) == 2
     print("✓ Custom Dataset Ingestion tests passed!")
+
+
+@pytest.mark.asyncio
+async def test_orchestrator_malformed_chart_json_falls_back(monkeypatch):
+    db_engine.load_template("saas")
+
+    async def bad_chart_llm(prompt: str, model_name=None) -> str:
+        if "chart_type" in prompt or "executive_summary" in prompt:
+            return '{"chart_type": 12345, "y_axis_keys": "not-a-list"}'
+        return "```sql\nSELECT plan_tier, sum(mrr) as total_mrr FROM saas_subscriptions GROUP BY plan_tier;\n```"
+
+    monkeypatch.setattr(agent_orchestrator, "client_initialized", True)
+    monkeypatch.setattr(agent_orchestrator, "_call_gemini_async", bad_chart_llm)
+
+    events = [e async for e in agent_orchestrator.run_pipeline("total mrr by tier")]
+    complete = next(e for e in events if e.get("type") == "complete")
+    spec = complete["payload"]["chart_spec"]
+    assert isinstance(spec["chart_type"], str)
+    assert isinstance(spec["y_axis_keys"], list)
+
+
+@pytest.mark.asyncio
+async def test_orchestrator_retries_transient_503(monkeypatch):
+    from unittest.mock import MagicMock
+
+    calls = {"n": 0}
+
+    def flaky_generate(*args, **kwargs):
+        calls["n"] += 1
+        if calls["n"] < 3:
+            raise RuntimeError("503 UNAVAILABLE: temporary overload")
+        resp = MagicMock()
+        resp.text = "SELECT 1"
+        return resp
+
+    async def fast_sleep(_delay):
+        return None
+
+    fake_client = MagicMock()
+    fake_client.models.generate_content.side_effect = flaky_generate
+    monkeypatch.setattr(agent_orchestrator, "client_initialized", True)
+    monkeypatch.setattr(agent_orchestrator, "client", fake_client)
+    monkeypatch.setattr(asyncio, "sleep", fast_sleep)
+
+    text = await agent_orchestrator._call_gemini_async("ping")
+    assert text == "SELECT 1"
+    assert calls["n"] == 3
+
+
+@pytest.mark.asyncio
+async def test_orchestrator_runs_rule_fallback_only_once(monkeypatch):
+    db_engine.load_template("saas")
+    fallback_calls = {"n": 0}
+
+    def spy_rule_sql(user_query, schema_summary):
+        fallback_calls["n"] += 1
+        return "SELECT nonexistent_col FROM saas_subscriptions;"
+
+    async def failing_llm(prompt: str, model_name=None) -> str:
+        raise RuntimeError("503 UNAVAILABLE")
+
+    monkeypatch.setattr(agent_orchestrator, "client_initialized", True)
+    monkeypatch.setattr(agent_orchestrator, "_call_gemini_async", failing_llm)
+    monkeypatch.setattr(agent_orchestrator, "_generate_rule_based_sql", spy_rule_sql)
+
+    events = [e async for e in agent_orchestrator.run_pipeline("broken query")]
+    assert any(e.get("type") == "error" for e in events)
+    assert fallback_calls["n"] == 1
+
+
+def test_orchestrator_session_lru_eviction(monkeypatch):
+    monkeypatch.setattr(agent_orchestrator, "sessions", type(agent_orchestrator.sessions)())
+    for i in range(105):
+        agent_orchestrator._record_session(f"sid_{i}", {"query": f"q{i}", "sql": "SELECT 1", "summary": ""})
+    assert len(agent_orchestrator.sessions) == 100
+    for i in range(5):
+        assert f"sid_{i}" not in agent_orchestrator.sessions
+    assert "sid_104" in agent_orchestrator.sessions

@@ -93,3 +93,132 @@ def test_safe_remote_urls_allowed():
     fake_public_addr = [(socket.AF_INET, socket.SOCK_STREAM, 6, '', ('93.184.215.14', 0))]
     with patch("socket.getaddrinfo", return_value=fake_public_addr):
         assert is_safe_remote_url("https://public-cdn.example.org/analytics.parquet")
+
+
+def test_sql_sandbox_allows_string_literals_ctes_and_read_commands():
+    db_engine.load_template("saas")
+    allowed_queries = [
+        "SELECT count(*) as cnt FROM saas_subscriptions WHERE status = 'UPDATED';",
+        "WITH cte AS (SELECT plan_tier, mrr FROM saas_subscriptions) SELECT plan_tier, sum(mrr) FROM cte GROUP BY plan_tier;",
+        "SHOW TABLES;",
+        "DESCRIBE saas_subscriptions;",
+        "SUMMARIZE saas_subscriptions;",
+        "EXPLAIN SELECT count(*) FROM saas_subscriptions;",
+    ]
+    for sql in allowed_queries:
+        res = db_engine.execute_query(sql)
+        assert res["success"] is True
+
+
+def test_sql_sandbox_blocks_chaining_quoted_paths_and_functions():
+    db_engine.load_template("saas")
+    blocked_queries = [
+        "SELECT 1; DROP TABLE saas_subscriptions;",
+        "SELECT * FROM 'secret.csv';",
+        'SELECT * FROM "secret.csv";',
+        "SELECT * FROM glob('*');",
+        "SELECT * FROM read_csv('a.csv');",
+        "SELECT * FROM duckdb_settings();",
+        "COPY saas_subscriptions TO 'x.csv';",
+        "PRAGMA version;",
+    ]
+    for sql in blocked_queries:
+        with pytest.raises(ValueError, match="Security Policy"):
+            db_engine.execute_query(sql)
+
+
+def test_bounded_fetch_truncates_at_limit():
+    import pandas as pd
+    df = pd.DataFrame({"n": list(range(600))})
+    db_engine.register_uploaded_dataset("big_bound_tbl", df)
+    res = db_engine.execute_query("SELECT n FROM big_bound_tbl;")
+    assert res["success"] is True
+    assert len(res["rows"]) == 500
+    assert res["total_rows_returned"] == 500
+    assert res["truncated"] is True
+
+
+def test_path_traversal_and_symlink_escape_rejected(tmp_path, monkeypatch):
+    import app.db.duckdb_engine as engine_mod
+    data_dir = tmp_path / "data"
+    data_dir.mkdir()
+    outside = tmp_path / "outside.duckdb"
+    outside.write_bytes(b"")
+    monkeypatch.setattr(engine_mod, "DATA_DIR", data_dir.resolve())
+
+    bad_paths = [
+        "../escape.duckdb",
+        str(outside),
+        "sub/dir.duckdb",
+        "not_a_db.txt",
+        "",
+    ]
+    for bad in bad_paths:
+        with pytest.raises(ValueError, match="Security Policy"):
+            engine_mod._resolve_safe_db_path(bad)
+
+    link_path = data_dir / "link.duckdb"
+    try:
+        link_path.symlink_to(outside)
+    except OSError:
+        pytest.skip("Symlink creation requires elevated privileges on Windows")
+    with pytest.raises(ValueError, match="Security Policy"):
+        engine_mod._resolve_safe_db_path("link.duckdb")
+
+
+def test_duckdb_database_env_var_and_disk_upload_persistence(tmp_path, monkeypatch):
+    import pandas as pd
+    import app.db.duckdb_engine as engine_mod
+    monkeypatch.setattr(engine_mod, "DATA_DIR", tmp_path.resolve())
+    monkeypatch.setenv("DUCKDB_DATABASE", "env_persist.duckdb")
+
+    eng1 = DuckDBEngine()
+    try:
+        assert eng1.storage_mode == "disk"
+        assert eng1.db_file == "env_persist.duckdb"
+        df = pd.DataFrame({"k": ["a", "b"], "v": [10, 25]})
+        eng1.register_uploaded_dataset("persisted_sales", df)
+    finally:
+        eng1.close()
+
+    eng2 = DuckDBEngine()
+    try:
+        res = eng2.execute_query("SELECT sum(v) as total FROM persisted_sales;")
+        assert res["rows"][0]["total"] == 35
+    finally:
+        eng2.close()
+
+
+def test_ssrf_ipv4_mapped_and_redirect_blocked():
+    import app.db.duckdb_engine as engine_mod
+
+    for mapped in ("::ffff:127.0.0.1", "::ffff:169.254.169.254"):
+        fake_addr = [(socket.AF_INET6, socket.SOCK_STREAM, 6, "", (mapped, 0, 0, 0))]
+        with patch("socket.getaddrinfo", return_value=fake_addr):
+            assert not is_safe_remote_url("http://mapped.malicious.example/data.csv")
+
+    class _RedirectResp:
+        status = 302
+        def getheader(self, name, default=None):
+            return "http://169.254.169.254/latest/meta-data/" if name.lower() == "location" else default
+        def read(self, n=-1):
+            return b""
+
+    class _FakeConn:
+        def __init__(self, *args, **kwargs):
+            pass
+        def request(self, *args, **kwargs):
+            pass
+        def getresponse(self):
+            return _RedirectResp()
+        def close(self):
+            pass
+
+    def fake_getaddr(host, port, *args, **kwargs):
+        if host == "public.example.com":
+            return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.215.14", port or 80))]
+        return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("169.254.169.254", port or 80))]
+
+    with patch("socket.getaddrinfo", side_effect=fake_getaddr), patch.object(engine_mod, "_PinnedHTTPConnection", _FakeConn):
+        with pytest.raises(ValueError, match="SSRF Protection"):
+            engine_mod._fetch_remote_bytes("http://public.example.com/start.csv")

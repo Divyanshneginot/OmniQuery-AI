@@ -50,46 +50,40 @@ def test_register_remote_url_ssrf_blocking():
 
 def test_register_remote_url_execution():
     engine = DuckDBEngine(":memory:")
-    mock_conn = MagicMock()
-    mock_desc_df = pd.DataFrame({"column_name": ["id", "val"]})
-
-    def side_effect(sql, *args, **kwargs):
-        mock_res = MagicMock()
-        if "DESCRIBE" in sql:
-            mock_res.df.return_value = mock_desc_df
-        elif "count(*)" in sql:
-            mock_res.fetchone.return_value = [100]
-        return mock_res
-
-    mock_conn.execute.side_effect = side_effect
-    engine.conn = mock_conn
-
-    res = engine.register_remote_url("public_data", "https://example.com/sample.csv")
-    assert res["success"] is True
-    assert res["table_name"] == "public_data"
-    assert res["row_count"] == 100
-    assert res["columns"] == ["id", "val"]
+    try:
+        csv_bytes = b"id,val\n1,10\n2,20\n3,30\n"
+        with patch("app.db.duckdb_engine._fetch_remote_bytes", return_value=csv_bytes) as mock_fetch:
+            res = engine.register_remote_url("public_data", "https://example.com/sample.csv")
+            mock_fetch.assert_called_once_with("https://example.com/sample.csv")
+        assert res["success"] is True
+        assert res["table_name"] == "public_data"
+        assert res["row_count"] == 3
+        assert res["columns"] == ["id", "val"]
+        q = engine.execute_query("SELECT sum(val) as total FROM public_data;")
+        assert q["rows"][0]["total"] == 60
+    finally:
+        engine.close()
 
 
-def test_switch_storage_mode_to_disk_and_back(tmp_path):
+def test_switch_storage_mode_to_disk_and_back(tmp_path, monkeypatch):
+    import app.db.duckdb_engine as engine_mod
+    monkeypatch.setattr(engine_mod, "DATA_DIR", tmp_path.resolve())
     engine = DuckDBEngine(":memory:")
     try:
         assert engine.mode == "Embedded DuckDB (Zero-Cost)"
-        db_file = str(tmp_path / "test_power_pack.duckdb")
+        db_name = "test_power_pack.duckdb"
+        expected_path = str((tmp_path / db_name).resolve())
 
-        # Switch to persistent disk
-        res = engine.switch_storage_mode(db_file)
+        res = engine.switch_storage_mode(db_name)
         assert res["success"] is True
         assert res["storage_mode"] == "disk"
-        assert res["db_path"] == db_file
-        assert "test_power_pack.duckdb" in engine.mode
+        assert res["db_path"] == expected_path
+        assert db_name in engine.mode
 
-        # Verify active template tables are loaded and queryable
         query_res = engine.execute_query("SELECT count(*) as cnt FROM saas_subscriptions;")
         assert query_res["success"] is True
         assert query_res["rows"][0]["cnt"] > 0
 
-        # Switch back to memory
         res_mem = engine.switch_storage_mode(":memory:")
         assert res_mem["success"] is True
         assert res_mem["storage_mode"] == "memory"

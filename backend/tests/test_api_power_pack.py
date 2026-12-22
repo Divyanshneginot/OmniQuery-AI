@@ -68,7 +68,9 @@ async def test_batch_upload_endpoint():
 
 
 @pytest.mark.asyncio
-async def test_database_config_and_reset_endpoints():
+async def test_database_config_and_reset_endpoints(tmp_path, monkeypatch):
+    import app.db.duckdb_engine as engine_mod
+    monkeypatch.setattr(engine_mod, "DATA_DIR", tmp_path.resolve())
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         # Switch to disk mode
         r = await client.post("/api/database/config", json={
@@ -77,6 +79,7 @@ async def test_database_config_and_reset_endpoints():
         })
         assert r.status_code == 200
         assert r.json()["storage_mode"] == "disk"
+        assert r.json()["db_path"] == str((tmp_path / "test_api_persist.duckdb").resolve())
 
         # Switch back to memory mode
         r = await client.post("/api/database/config", json={

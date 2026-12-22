@@ -2,16 +2,18 @@ import copy
 import warnings
 warnings.filterwarnings("ignore", category=DeprecationWarning)
 
+import asyncio
+import json
+import logging
 import os
 import re
-import json
 import time
-import asyncio
-import logging
+from collections import OrderedDict
 from typing import AsyncGenerator, Dict, Any, Optional, List
 from google import genai
+from google.genai import types
 from dotenv import load_dotenv
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 
 from app.db.duckdb_engine import db_engine, sanitize_db_error
 from app.agent.prompts import (
@@ -22,6 +24,19 @@ from app.agent.prompts import (
 
 load_dotenv()
 logger = logging.getLogger(__name__)
+
+DEFAULT_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite").strip() or "gemini-3.5-flash-lite"
+BASE_ALLOWED_MODELS = ["gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-4-helium"]
+MAX_SESSIONS = 100
+
+TRANSIENT_ERROR_TOKENS = (
+    "429",
+    "503",
+    "504",
+    "UNAVAILABLE",
+    "RESOURCE_EXHAUSTED",
+    "DEADLINE_EXCEEDED",
+)
 
 CHART_MORPH_PATTERN = re.compile(
     r'^(?:switch\s+to|change\s+to|make\s+(?:this|it)\s+(?:a|an)?|show\s+as|display\s+as)\s+(bar|line|area|pie|metric_cards?|table)',
@@ -50,12 +65,15 @@ class ChartSpecModel(BaseModel):
 class AgentOrchestrator:
     def __init__(self):
         self.api_key = os.getenv("GEMINI_API_KEY", "").strip()
-        self.model_name = os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip()
+        self.model_name = DEFAULT_MODEL
+        self.allowed_models: List[str] = list(BASE_ALLOWED_MODELS)
+        if self.model_name not in self.allowed_models:
+            self.allowed_models.append(self.model_name)
         self.client_initialized = False
-        self.sessions: Dict[str, List[Dict[str, Any]]] = {}
+        self.sessions: OrderedDict[str, List[Dict[str, Any]]] = OrderedDict()
 
         use_vertex = os.getenv("GOOGLE_GENAI_USE_VERTEXAI", "false").lower() == "true"
-        
+
         try:
             if use_vertex:
                 project = os.getenv("GOOGLE_CLOUD_PROJECT")
@@ -71,6 +89,16 @@ class AgentOrchestrator:
                 logger.warning("No Gemini API key provided. Running in deterministic heuristic mode.")
         except Exception as e:
             logger.error(f"Failed to initialize Gemini API: {e}")
+
+    def _record_session(self, session_id: str, entry: Dict[str, Any]) -> None:
+        if session_id in self.sessions:
+            self.sessions.move_to_end(session_id)
+        else:
+            self.sessions[session_id] = []
+        self.sessions[session_id].append(entry)
+        self.sessions[session_id] = self.sessions[session_id][-10:]
+        while len(self.sessions) > MAX_SESSIONS:
+            self.sessions.popitem(last=False)
 
     def _extract_sql_from_response(self, text: str) -> str:
         """Extracts SQL from markdown code block or plain text."""
@@ -103,39 +131,65 @@ class AgentOrchestrator:
             logger.warning(f"Failed to parse JSON response: {e}")
             return {}
 
-    async def _call_gemini_async(self, prompt: str) -> str:
-        """Calls Gemini API asynchronously in threadpool with exponential backoff."""
+    async def _call_gemini_async(self, prompt: str, model_name: Optional[str] = None) -> str:
+        """Calls Gemini API asynchronously in threadpool with timeout and bounded retries."""
         if not self.client_initialized:
             return ""
 
-        max_attempts = 3
-        backoff_sec = 2.0
+        target_model = model_name or self.model_name
+        config = types.GenerateContentConfig(
+            automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True)
+        )
+        backoffs = (0.5, 1.5)
+        max_attempts = len(backoffs) + 1
 
         for attempt in range(1, max_attempts + 1):
             try:
-                response = await asyncio.to_thread(
-                    self.client.models.generate_content,
-                    model=self.model_name,
-                    contents=prompt
+                response = await asyncio.wait_for(
+                    asyncio.to_thread(
+                        self.client.models.generate_content,
+                        model=target_model,
+                        contents=prompt,
+                        config=config,
+                    ),
+                    timeout=25.0,
                 )
                 return response.text or ""
+            except asyncio.TimeoutError:
+                if attempt < max_attempts:
+                    delay = backoffs[attempt - 1]
+                    logger.warning(f"Gemini call timed out (attempt {attempt}). Retrying in {delay}s...")
+                    await asyncio.sleep(delay)
+                else:
+                    raise
             except Exception as e:
                 err_str = str(e)
-                if ("429" in err_str or "quota" in err_str.lower()) and attempt < max_attempts:
-                    logger.warning(f"Gemini 429 rate-limited. Retrying in {backoff_sec}s...")
-                    await asyncio.sleep(backoff_sec)
-                    backoff_sec *= 1.5
+                is_transient = (
+                    any(tok in err_str for tok in TRANSIENT_ERROR_TOKENS)
+                    or "quota" in err_str.lower()
+                )
+                if is_transient and attempt < max_attempts:
+                    delay = backoffs[attempt - 1]
+                    logger.warning(f"Gemini transient error (attempt {attempt}). Retrying in {delay}s...")
+                    await asyncio.sleep(delay)
                 else:
-                    raise e
+                    raise
         return ""
 
-    async def run_pipeline(self, user_query: str, session_id: Optional[str] = None) -> AsyncGenerator[Dict[str, Any], None]:
+    async def run_pipeline(
+        self,
+        user_query: str,
+        session_id: Optional[str] = None,
+        model: Optional[str] = None,
+    ) -> AsyncGenerator[Dict[str, Any], None]:
         """Multi-step agent loop yielding streaming SSE thought trace."""
         start_pipeline_time = time.perf_counter()
+        target_model = model or self.model_name
 
         # Zero-Latency Conversational Chart Morphing Check
         morph_match = CHART_MORPH_PATTERN.search(user_query.strip())
         if morph_match and session_id and session_id in self.sessions and self.sessions[session_id]:
+            self.sessions.move_to_end(session_id)
             last_entry = self.sessions[session_id][-1]
             last_payload = last_entry.get("payload") if isinstance(last_entry, dict) and "payload" in last_entry else (last_entry if isinstance(last_entry, dict) and "chart_spec" in last_entry else None)
 
@@ -210,7 +264,7 @@ class AgentOrchestrator:
                     "payload": updated_payload
                 }
                 return
-        
+
         # Step 1: Schema Introspection
         yield {
             "type": "step",
@@ -239,19 +293,27 @@ class AgentOrchestrator:
         }
 
         generated_sql = ""
-        history = self.sessions.get(session_id, []) if session_id else []
+        ran_heuristic = False
+        history: List[Dict[str, Any]] = []
+        if session_id and session_id in self.sessions:
+            self.sessions.move_to_end(session_id)
+            history = self.sessions[session_id]
+
         if self.client_initialized:
             prompt = get_sql_generation_prompt(schema_summary["tables"], user_query, history=history)
             try:
-                raw_response = await self._call_gemini_async(prompt)
+                raw_response = await self._call_gemini_async(prompt, model_name=target_model)
                 generated_sql = self._extract_sql_from_response(raw_response)
                 if not generated_sql:
                     generated_sql = self._generate_rule_based_sql(user_query, schema_summary)
+                    ran_heuristic = True
             except Exception as e:
                 logger.error(f"Gemini SQL generation error: {e}")
                 generated_sql = self._generate_rule_based_sql(user_query, schema_summary)
+                ran_heuristic = True
         else:
             generated_sql = self._generate_rule_based_sql(user_query, schema_summary)
+            ran_heuristic = True
 
         yield {
             "type": "step",
@@ -285,7 +347,7 @@ class AgentOrchestrator:
                 execution_error = str(e)
                 logger.warning(f"DuckDB execution attempt {attempt} failed: {execution_error}")
                 clean_err = sanitize_db_error(execution_error)
-                
+
                 yield {
                     "type": "step",
                     "step": "self_healing",
@@ -304,12 +366,15 @@ class AgentOrchestrator:
                     )
                     try:
                         failed_sql_for_diff = current_sql
-                        repaired_resp = await self._call_gemini_async(healing_prompt)
+                        repaired_resp = await self._call_gemini_async(healing_prompt, model_name=target_model)
                         repaired_sql = self._extract_sql_from_response(repaired_resp)
                         if repaired_sql:
                             current_sql = repaired_sql
-                        else:
+                        elif not ran_heuristic:
                             current_sql = self._generate_rule_based_sql(user_query, schema_summary)
+                            ran_heuristic = True
+                        else:
+                            break
                         yield {
                             "type": "step",
                             "step": "self_healing",
@@ -322,12 +387,16 @@ class AgentOrchestrator:
                         }
                     except Exception as he:
                         logger.error(f"Self-healing failure: {he}")
-                        current_sql = self._generate_rule_based_sql(user_query, schema_summary)
+                        if not ran_heuristic:
+                            current_sql = self._generate_rule_based_sql(user_query, schema_summary)
+                            ran_heuristic = True
+                        else:
+                            break
                 else:
-                    current_sql = self._generate_rule_based_sql(user_query, schema_summary)
+                    break
 
-        # Fallback if needed
-        if execution_error and not query_result:
+        if execution_error and not query_result and not ran_heuristic:
+            ran_heuristic = True
             try:
                 fallback_sql = self._generate_rule_based_sql(user_query, schema_summary)
                 query_result = await asyncio.to_thread(db_engine.execute_query, fallback_sql)
@@ -384,11 +453,16 @@ class AgentOrchestrator:
                 execution_time_ms=query_result["execution_time_ms"]
             )
             try:
-                vis_resp = await self._call_gemini_async(vis_prompt)
-                if vis_resp and vis_resp.strip():
-                    chart_spec = self._extract_json_from_response(vis_resp)
+                vis_resp = await self._call_gemini_async(vis_prompt, model_name=target_model)
+                raw_spec = self._extract_json_from_response(vis_resp) if vis_resp and vis_resp.strip() else {}
+                if raw_spec:
+                    chart_spec = ChartSpecModel.model_validate(raw_spec).model_dump()
                 else:
+                    logger.warning("Empty or unparseable chart spec from LLM; using heuristic fallback.")
                     chart_spec = self._generate_heuristic_chart_spec(user_query, current_sql, query_result)
+            except ValidationError as ve:
+                logger.warning(f"Chart spec validation failed; using heuristic fallback: {ve}")
+                chart_spec = self._generate_heuristic_chart_spec(user_query, current_sql, query_result)
             except Exception as ve:
                 logger.error(f"Visualization synthesis error: {ve}")
                 chart_spec = self._generate_heuristic_chart_spec(user_query, current_sql, query_result)
@@ -419,15 +493,12 @@ class AgentOrchestrator:
         }
 
         if session_id:
-            if session_id not in self.sessions:
-                self.sessions[session_id] = []
-            self.sessions[session_id].append({
+            self._record_session(session_id, {
                 "query": user_query,
                 "sql": current_sql,
                 "summary": chart_spec.get("executive_summary", "") if isinstance(chart_spec, dict) else "",
                 "payload": payload
             })
-            self.sessions[session_id] = self.sessions[session_id][-10:]
 
         yield {
             "type": "complete",
@@ -473,16 +544,16 @@ class AgentOrchestrator:
         """Generates structured chart specifications and metrics heuristically."""
         cols = result.get("columns", [])
         rows = result.get("rows", [])
-        
+
         x_key = cols[0] if cols else "category"
         numeric_cols = []
-        
+
         if rows:
             for c in cols[1:]:
                 val = rows[0].get(c)
                 if isinstance(val, (int, float)):
                     numeric_cols.append(c)
-                    
+
         if not numeric_cols and len(cols) > 1:
             numeric_cols = [cols[1]]
 
@@ -496,7 +567,7 @@ class AgentOrchestrator:
 
         top_entity = rows[0].get(x_key, 'N/A') if rows else 'N/A'
         summary = f"Query executed successfully over {len(rows)} data groups. Top entry by '{x_key}' is '{top_entity}'."
-        
+
         metrics = []
         if numeric_cols:
             first_num = numeric_cols[0]
@@ -505,7 +576,7 @@ class AgentOrchestrator:
             if not clean_label.lower().startswith("total"):
                 clean_label = f"Total {clean_label}"
             metrics.append({"label": clean_label, "value": f"{val_sum:,.2f}" if isinstance(val_sum, float) else f"{val_sum:,}", "trend": "positive"})
-        
+
         scanned = result.get('rows_scanned', len(rows))
         metrics.append({"label": "Rows Scanned", "value": f"{scanned:,}", "trend": "neutral"})
 
