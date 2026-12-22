@@ -6,7 +6,8 @@ import {
   BrainCircuit, 
   Upload, 
   CornerDownLeft, 
-  RotateCcw 
+  RotateCcw,
+  Square 
 } from 'lucide-react';
 import { Sidebar } from './components/Sidebar';
 import { TopBar } from './components/TopBar';
@@ -179,9 +180,11 @@ export const App: React.FC = () => {
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isShortcutsOpen, setIsShortcutsOpen] = useState(false);
   const [isUploadOpen, setIsUploadOpen] = useState(false);
+  const [selectedModel, setSelectedModel] = useState<string>(() => localStorage.getItem('geminiModel') || '');
 
   const inputRef = useRef<HTMLInputElement>(null);
   const mainRef = useRef<HTMLElement>(null);
+  const abortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -210,6 +213,15 @@ export const App: React.FC = () => {
         setHealth(hData);
         if (hData.active_template) {
           setActiveTemplate(hData.active_template);
+        }
+        if (hData.model) {
+          setSelectedModel(prev => {
+            if (!prev) return hData.model;
+            if (hData.allowed_models && hData.allowed_models.length > 0 && !hData.allowed_models.includes(prev)) {
+              return hData.model;
+            }
+            return prev;
+          });
         }
       }
       if (schemaRes.ok) {
@@ -282,11 +294,19 @@ export const App: React.FC = () => {
       setQueryHistory(prev => [q, ...prev.slice(0, 8)]);
     }
 
+    const controller = new AbortController();
+    abortRef.current = controller;
+
     try {
       const response = await fetch(`${API_BASE_URL}/query/stream`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ query: q, session_id: sessionId }),
+        body: JSON.stringify({
+          query: q,
+          session_id: sessionId,
+          ...(selectedModel ? { model: selectedModel } : {}),
+        }),
+        signal: controller.signal,
       });
 
       if (!response.ok) {
@@ -344,9 +364,16 @@ export const App: React.FC = () => {
         processLine(buffer);
       }
     } catch (err: any) {
-      console.error('Query execution error:', err);
-      setError(err.message || 'Network error communicating with the agent.');
+      if (err?.name === 'AbortError') {
+        showToast('Query stream stopped.', 'info');
+      } else {
+        console.error('Query execution error:', err);
+        setError(err.message || 'Network error communicating with the agent.');
+      }
     } finally {
+      if (abortRef.current === controller) {
+        abortRef.current = null;
+      }
       setIsStreaming(false);
     }
   };
@@ -357,7 +384,12 @@ export const App: React.FC = () => {
     handleRunQuery(selectedQuery);
   };
 
-  const handleNewAnalysis = () => {
+  const handleStopStream = () => {
+    abortRef.current?.abort();
+  };
+
+  const handleNewAnalysis = useCallback(() => {
+    abortRef.current?.abort();
     setActiveView('workbench');
     setQuery('');
     setQueryResult(null);
@@ -365,7 +397,43 @@ export const App: React.FC = () => {
     setError(null);
     setSessionId(`session_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`);
     inputRef.current?.focus();
-  };
+  }, []);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const isTyping = !!target && (
+        target.tagName === 'INPUT' ||
+        target.tagName === 'TEXTAREA' ||
+        target.tagName === 'SELECT' ||
+        target.isContentEditable
+      );
+
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setActiveView('workbench');
+        inputRef.current?.focus();
+        return;
+      }
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'n') {
+        e.preventDefault();
+        handleNewAnalysis();
+        return;
+      }
+      if (e.key === 'Escape') {
+        if (isSettingsOpen) setIsSettingsOpen(false);
+        else if (isShortcutsOpen) setIsShortcutsOpen(false);
+        else if (isUploadOpen) setIsUploadOpen(false);
+        return;
+      }
+      if (e.key === '?' && !isTyping && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        e.preventDefault();
+        setIsShortcutsOpen(prev => !prev);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [handleNewAnalysis, isSettingsOpen, isShortcutsOpen, isUploadOpen]);
 
   // Canvas Pinning & Drilldown Operations
   const handlePinCard = useCallback((payload: QueryResultPayload) => {
@@ -440,7 +508,7 @@ export const App: React.FC = () => {
   const activePrompts = TEMPLATE_PROMPTS[activeTemplate.toLowerCase()] || TEMPLATE_PROMPTS.saas;
 
   return (
-    <div className="flex h-screen w-screen overflow-hidden bg-[var(--paper)] text-[var(--ink)] antialiased font-sans select-none">
+    <div className="flex h-screen w-screen overflow-hidden bg-[var(--paper)] text-[var(--ink)] antialiased font-sans">
       
       {/* Toast Notification Deck */}
       <ToastContainer toasts={toasts} onDismiss={dismissToast} />
@@ -472,6 +540,8 @@ export const App: React.FC = () => {
           theme={theme}
           onToggleTheme={toggleTheme}
           onOpenSettings={() => setIsSettingsOpen(true)}
+          onOpenShortcuts={() => setIsShortcutsOpen(true)}
+          selectedModel={selectedModel}
           isSidebarCollapsed={isSidebarCollapsed}
           onToggleSidebar={() => setIsSidebarCollapsed(prev => !prev)}
           onShare={handleShare}
@@ -483,7 +553,7 @@ export const App: React.FC = () => {
         />
 
         {/* Scrollable Canvas Area */}
-        <main ref={mainRef} className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8 flex justify-center">
+        <main ref={mainRef} className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8 flex justify-center telemetry-grid">
           <div className="w-full max-w-4xl xl:max-w-5xl space-y-6">
 
             {activeView === 'dashboard' ? (
@@ -668,12 +738,13 @@ export const App: React.FC = () => {
                 e.preventDefault();
                 handleRunQuery();
               }}
-              className="border border-[var(--line-strong)] focus-within:border-[var(--accent)] bg-[var(--panel-input)] transition-all p-1.5 sm:p-2 flex items-center gap-2"
+              className="border border-[var(--line-strong)] neon-focus bg-[var(--panel-input)] transition-all p-1.5 sm:p-2 flex items-center gap-2"
             >
               <button
                 type="button"
                 onClick={() => setIsUploadOpen(true)}
                 title="Upload custom dataset (CSV, Parquet, JSON, Excel)"
+                aria-label="Upload custom dataset"
                 className="p-2 text-[var(--muted)] hover:text-[var(--accent)] hover:bg-[var(--panel-card)] border border-transparent hover:border-[var(--line)] transition-colors"
               >
                 <Upload className="h-3.5 w-3.5" />
@@ -689,14 +760,32 @@ export const App: React.FC = () => {
                 className="flex-1 text-xs sm:text-sm text-[var(--ink)] placeholder-[var(--muted-dim)] bg-transparent focus:outline-none px-2"
               />
 
-              <button
-                type="submit"
-                disabled={!query.trim() || isStreaming}
-                className="p-2 bg-[var(--ink-bright)] text-[var(--paper)] hover:bg-[var(--accent)] transition-all disabled:opacity-20 flex-shrink-0"
-                title="Run Query (Enter)"
-              >
-                <CornerDownLeft className="h-3.5 w-3.5" />
-              </button>
+              <kbd className="hidden sm:inline-flex items-center px-1.5 py-0.5 text-[9px] font-mono-tech text-[var(--muted-dim)] border border-[var(--line)] bg-[var(--paper)] flex-shrink-0">
+                ⌘K
+              </kbd>
+
+              {isStreaming ? (
+                <button
+                  type="button"
+                  onClick={handleStopStream}
+                  className="px-2.5 py-2 border border-[var(--coral)]/50 bg-[var(--coral-muted)] text-[var(--coral)] hover:bg-[var(--coral)] hover:text-white transition-all flex items-center gap-1.5 text-[10px] font-mono-tech uppercase tracking-wider flex-shrink-0"
+                  title="Stop streaming"
+                  aria-label="Stop query stream"
+                >
+                  <Square className="h-3 w-3 fill-current" />
+                  <span className="hidden sm:inline">Stop</span>
+                </button>
+              ) : (
+                <button
+                  type="submit"
+                  disabled={!query.trim()}
+                  className="p-2 bg-[var(--ink-bright)] text-[var(--paper)] hover:bg-[var(--accent)] transition-all disabled:opacity-20 flex-shrink-0"
+                  title="Run Query (Enter)"
+                  aria-label="Run query"
+                >
+                  <CornerDownLeft className="h-3.5 w-3.5" />
+                </button>
+              )}
             </form>
           </div>
         </footer>
@@ -707,7 +796,12 @@ export const App: React.FC = () => {
       <SettingsModal
         isOpen={isSettingsOpen}
         onClose={() => setIsSettingsOpen(false)}
-        onSave={() => {
+        health={health}
+        selectedModel={selectedModel}
+        onSave={(newModel) => {
+          setSelectedModel(newModel);
+          localStorage.setItem('geminiModel', newModel);
+          void fetchHealthAndSchema();
           showToast('Configuration updated.', 'info');
         }}
       />

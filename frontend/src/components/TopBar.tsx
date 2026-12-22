@@ -1,5 +1,5 @@
 import React from 'react';
-import { Settings, Sun, Moon, Menu, Share2, Download, Layers, LayoutDashboard, Terminal } from 'lucide-react';
+import { Settings, Sun, Moon, Menu, Share2, Download, Layers, LayoutDashboard, Terminal, Keyboard } from 'lucide-react';
 import type { HealthResponse, ThemeMode, ActiveView } from '../types';
 
 interface TopBarProps {
@@ -10,6 +10,8 @@ interface TopBarProps {
   theme: ThemeMode;
   onToggleTheme: () => void;
   onOpenSettings: () => void;
+  onOpenShortcuts?: () => void;
+  selectedModel?: string;
   isSidebarCollapsed?: boolean;
   onToggleSidebar?: () => void;
   onShare?: () => void;
@@ -28,6 +30,8 @@ export const TopBar: React.FC<TopBarProps> = ({
   theme,
   onToggleTheme,
   onOpenSettings,
+  onOpenShortcuts,
+  selectedModel,
   isSidebarCollapsed = false,
   onToggleSidebar,
   onShare,
@@ -131,24 +135,30 @@ export const TopBar: React.FC<TopBarProps> = ({
       {/* Right Controls */}
       <div className="flex items-center gap-2 sm:gap-2.5">
         
-        {/* Latency Telemetry Metric */}
         {lastLatency !== undefined && (
-          <div className="hidden lg:flex items-center gap-1.5 px-2 py-1 text-[10px] font-mono-tech tracking-wider uppercase text-[var(--accent)] bg-[var(--panel)] border border-[var(--line)]">
-            <span className="h-1.5 w-1.5 rounded-full bg-[var(--accent)] animate-pulse" />
+          <div className="hidden lg:flex items-center gap-1.5 px-2 py-1 text-[10px] font-mono-tech tabular-nums tracking-wider uppercase text-[var(--accent)] bg-[var(--panel)] border border-[var(--accent-border)]">
+            <span className="h-1.5 w-1.5 rounded-full bg-[var(--accent)] neon-dot animate-pulse" />
             <span>{lastLatency.toFixed(1)}ms</span>
           </div>
         )}
         
-        {/* Engine Status Pill */}
         <div className="flex items-center gap-2 text-[10px] font-mono-tech tracking-wider uppercase text-[var(--muted)] bg-[var(--panel)] px-2.5 py-1 border border-[var(--line)]">
           <span className="relative flex h-2 w-2">
             <span className={`animate-ping absolute inline-flex h-full w-full rounded-full opacity-75 ${health?.status === 'healthy' ? 'bg-[var(--accent)]' : 'bg-[var(--gold)]'}`} />
-            <span className={`relative inline-flex rounded-full h-2 w-2 ${health?.status === 'healthy' ? 'bg-[var(--accent)]' : 'bg-[var(--gold)]'}`} />
+            <span className={`relative inline-flex rounded-full h-2 w-2 ${health?.status === 'healthy' ? 'bg-[var(--accent)] neon-dot' : 'bg-[var(--gold)]'}`} />
           </span>
-          <span className="truncate max-w-[140px] text-[var(--ink)]">
-            {health?.database_mode ? 'DUCKDB (ZERO-COST)' : 'OFFLINE'}
+          <span className="truncate max-w-[160px] text-[var(--ink)]">
+            {health?.status === 'healthy'
+              ? `DUCKDB · ${health.storage_mode === 'disk' ? 'DISK' : 'MEM'}`
+              : 'OFFLINE'}
           </span>
         </div>
+
+        {(selectedModel || health?.model) && (
+          <span className="hidden xl:inline-flex items-center px-2 py-1 text-[9px] font-mono-tech uppercase tracking-wider text-[var(--accent)] bg-[var(--accent-muted)] border border-[var(--accent-border)] truncate max-w-[150px]" title="Active Gemini model">
+            {(selectedModel || health?.model || '').replace(/^gemini-/, '')}
+          </span>
+        )}
 
         {/* Share Button */}
         {onShare && (
@@ -187,6 +197,17 @@ export const TopBar: React.FC<TopBarProps> = ({
             <Moon className="h-3.5 w-3.5 text-[var(--ink)]" />
           )}
         </button>
+
+        {onOpenShortcuts && (
+          <button
+            onClick={onOpenShortcuts}
+            className="hidden sm:flex p-1.5 border border-[var(--line)] hover:border-[var(--accent)] bg-[var(--panel)] text-[var(--muted)] hover:text-[var(--ink-bright)] transition-all"
+            title="Keyboard shortcuts (?)"
+            aria-label="Keyboard shortcuts"
+          >
+            <Keyboard className="h-3.5 w-3.5" />
+          </button>
+        )}
 
         {/* Settings Button */}
         <button

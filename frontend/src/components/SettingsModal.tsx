@@ -1,59 +1,100 @@
-import React, { useState } from 'react';
-import { X, Key, Database, Check, Cpu, HardDrive, RefreshCw, AlertTriangle, RotateCcw } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import { X, Sliders, Database, Check, Cpu, HardDrive, RefreshCw, AlertTriangle, RotateCcw, Info } from 'lucide-react';
+import type { HealthResponse } from '../types';
 
 interface SettingsModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onSave: () => void;
+  onSave: (selectedModel: string) => void;
+  health: HealthResponse | null;
+  selectedModel: string;
 }
 
-export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, onSave }) => {
-  const [geminiKey, setGeminiKey] = useState(() => localStorage.getItem('geminiKey') || '');
-  const [modelName, setModelName] = useState(() => localStorage.getItem('geminiModel') || 'gemini-2.5-flash');
-  const [storageMode, setStorageMode] = useState<'memory' | 'disk'>(() => {
-    return (localStorage.getItem('storageMode') as 'memory' | 'disk') || 'memory';
-  });
+const STATUS_STYLE_MAP = {
+  success: {
+    container: 'border-[var(--success)]/40 bg-[var(--success)]/10 text-[var(--success)]',
+    Icon: Check
+  },
+  info: {
+    container: 'border-[var(--accent)]/40 bg-[var(--accent)]/10 text-[var(--accent)]',
+    Icon: Info
+  },
+  error: {
+    container: 'border-[var(--coral)]/40 bg-[var(--coral-muted)] text-[var(--coral)]',
+    Icon: AlertTriangle
+  }
+} as const;
+
+export const SettingsModal: React.FC<SettingsModalProps> = ({
+  isOpen,
+  onClose,
+  onSave,
+  health,
+  selectedModel
+}) => {
+  const [modelName, setModelName] = useState<string>(
+    selectedModel || health?.model || 'gemini-3.5-flash-lite'
+  );
+  const [storageMode, setStorageMode] = useState<'memory' | 'disk'>(
+    health?.storage_mode ?? 'memory'
+  );
   const [saved, setSaved] = useState(false);
   const [configLoading, setConfigLoading] = useState(false);
   const [resetLoading, setResetLoading] = useState(false);
   const [statusMsg, setStatusMsg] = useState<{ text: string; type: 'success' | 'error' | 'info' } | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
 
+  useEffect(() => {
+    if (isOpen) {
+      setModelName(selectedModel || health?.model || 'gemini-3.5-flash-lite');
+    }
+  }, [isOpen, selectedModel, health?.model]);
+
+  useEffect(() => {
+    if (isOpen) {
+      setStorageMode(health?.storage_mode ?? 'memory');
+    }
+  }, [isOpen, health?.storage_mode]);
+
   if (!isOpen) return null;
 
   const apiBase = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000/api').replace(/\/$/, '');
+  const modelOptions =
+    health?.allowed_models && health.allowed_models.length > 0
+      ? health.allowed_models
+      : [selectedModel || health?.model || 'gemini-3.5-flash-lite'];
 
   const handleSave = async () => {
-    localStorage.setItem('geminiKey', geminiKey);
-    localStorage.setItem('geminiModel', modelName);
-    localStorage.setItem('storageMode', storageMode);
-
     setConfigLoading(true);
     setStatusMsg(null);
 
     try {
-      const res = await fetch(`${apiBase}/database/config`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ storage_mode: storageMode })
-      });
+      let hasWarning = false;
+      if (storageMode !== (health?.storage_mode ?? 'memory')) {
+        const res = await fetch(`${apiBase}/database/config`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ storage_mode: storageMode })
+        });
 
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({ detail: 'Failed to update storage mode' }));
-        throw new Error(err.detail || 'Failed to update database configuration');
-      }
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({ detail: 'Failed to update storage mode' }));
+          throw new Error(err.detail || 'Failed to update database configuration');
+        }
 
-      const configRes = await res.json();
-      if (configRes.warning) {
-        setStatusMsg({ text: configRes.warning, type: 'info' });
+        const configRes = await res.json();
+        if (configRes.warning) {
+          hasWarning = true;
+          setStatusMsg({ text: configRes.warning, type: 'info' });
+        }
       }
 
       setSaved(true);
       setTimeout(() => {
         setSaved(false);
-        onSave();
+        onSave(modelName);
         onClose();
-      }, configRes.warning ? 1500 : 600);
+      }, hasWarning ? 1500 : 600);
     } catch (err: any) {
       setStatusMsg({ text: err.message || 'Config save failed', type: 'error' });
     } finally {
@@ -79,7 +120,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, o
       }
       setStatusMsg({ text: 'DuckDB engine reset! Custom tables purged and starter schemas restored.', type: 'success' });
       setConfirmReset(false);
-      onSave();
+      onSave(modelName);
     } catch (err: any) {
       setStatusMsg({ text: err.message || 'Reset failed', type: 'error' });
     } finally {
@@ -95,7 +136,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, o
         <div className="px-5 py-4 border-b border-[var(--line)] flex items-center justify-between bg-[var(--panel-card)] flex-shrink-0">
           <div className="flex items-center gap-3">
             <div className="p-2 border border-[var(--line)] text-[var(--accent)] bg-[var(--panel-input)]">
-              <Key className="h-3.5 w-3.5" />
+              <Sliders className="h-3.5 w-3.5" />
             </div>
             <div>
               <h3 className="text-xs font-semibold text-[var(--ink-bright)] uppercase tracking-wider font-mono-tech">
@@ -119,40 +160,33 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, o
         <div className="p-5 space-y-5 overflow-y-auto flex-1">
           
           {/* Status Message */}
-          {statusMsg && (
-            <div className={`p-3 border font-mono-tech text-[10px] flex items-center gap-2 ${
-              statusMsg.type === 'success'
-                ? 'border-[var(--success)]/40 bg-[var(--success)]/10 text-[var(--success)]'
-                : 'border-[var(--coral)]/40 bg-[var(--coral-muted)] text-[var(--coral)]'
-            }`}>
-              {statusMsg.type === 'success' ? <Check className="h-3.5 w-3.5 flex-shrink-0" /> : <AlertTriangle className="h-3.5 w-3.5 flex-shrink-0" />}
-              <span>{statusMsg.text}</span>
-            </div>
-          )}
+          {statusMsg && (() => {
+            const { container, Icon } = STATUS_STYLE_MAP[statusMsg.type];
+            return (
+              <div className={`p-3 border font-mono-tech text-[10px] flex items-center gap-2 ${container}`}>
+                <Icon className="h-3.5 w-3.5 flex-shrink-0" />
+                <span>{statusMsg.text}</span>
+              </div>
+            );
+          })()}
 
-          {/* Gemini API Key */}
+          {/* LLM Intelligence Status */}
           <div className="space-y-1.5">
-            <label className="text-[var(--ink)] font-mono-tech text-[10px] uppercase tracking-wider flex items-center justify-between">
-              <span>Google Gemini API Key</span>
-              <a
-                href="https://aistudio.google.com"
-                target="_blank"
-                rel="noreferrer"
-                className="text-[var(--accent)] hover:underline text-[9px] uppercase tracking-wider"
-              >
-                Get Key ↗
-              </a>
-            </label>
-            <input
-              type="password"
-              placeholder="AIzaSy..."
-              value={geminiKey}
-              onChange={(e) => setGeminiKey(e.target.value)}
-              className="w-full bg-[var(--panel-input)] border border-[var(--line)] px-3 py-2 text-[var(--ink-bright)] placeholder-[var(--muted-dim)] focus:outline-none focus:border-[var(--accent)] font-mono-tech text-xs transition-colors"
-            />
-            <p className="text-[10px] text-[var(--muted)] font-mono-tech">
-              Leave blank to use pre-configured environment key or heuristic local query synthesis.
-            </p>
+            <div className="text-[var(--ink)] font-mono-tech text-[10px] uppercase tracking-wider flex items-center justify-between">
+              <span>LLM Intelligence Status</span>
+              <span className={`px-1.5 py-0.5 border text-[9px] uppercase tracking-wider ${
+                health?.llm_configured
+                  ? 'border-[var(--success)]/40 bg-[var(--success)]/10 text-[var(--success)]'
+                  : 'border-[var(--accent)]/40 bg-[var(--accent)]/10 text-[var(--accent)]'
+              }`}>
+                {health?.llm_configured ? 'Configured (.env)' : 'Heuristic Fallback'}
+              </span>
+            </div>
+            <div className="p-3 border border-[var(--line)] bg-[var(--panel-card)] font-mono-tech text-[10px] text-[var(--muted)] leading-relaxed">
+              {health?.llm_configured
+                ? 'Google Gemini API key is configured server-side via .env. Credentials are never stored in browser storage.'
+                : 'No server-side GEMINI_API_KEY detected. Running in local Heuristic Fallback Mode. Configure GEMINI_API_KEY in backend .env to enable Gemini.'}
+            </div>
           </div>
 
           {/* Gemini Model */}
@@ -165,8 +199,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, o
               onChange={(e) => setModelName(e.target.value)}
               className="w-full bg-[var(--panel-input)] border border-[var(--line)] px-3 py-2 text-[var(--ink-bright)] focus:outline-none focus:border-[var(--accent)] font-mono-tech text-xs transition-colors"
             >
-              <option value="gemini-2.5-flash">Gemini 2.5 Flash (Fast & Recommended)</option>
-              <option value="gemini-2.5-pro">Gemini 2.5 Pro (Deep Multi-Step Reasoning)</option>
+              {modelOptions.map((m) => (
+                <option key={m} value={m}>{m}</option>
+              ))}
             </select>
           </div>
 

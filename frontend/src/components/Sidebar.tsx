@@ -30,6 +30,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onToggleCollapse
 }) => {
   const [isTablesOpen, setIsTablesOpen] = useState(true);
+  const [expandedTables, setExpandedTables] = useState<Record<string, boolean>>({});
+
+  const toggleTableSchema = (tableName: string) => {
+    setExpandedTables(prev => ({ ...prev, [tableName]: !prev[tableName] }));
+  };
 
   const getTemplatePresets = (template: string) => {
     if (template === 'ecommerce') {
@@ -229,21 +234,48 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
             {isTablesOpen && (
               <div className="mt-2 space-y-1">
-                {Object.entries(schema.tables).map(([tableName, info]: [string, TableInfo]) => (
-                  <button
-                    key={tableName}
-                    onClick={() => onSelectQuery(`Inspect top 10 records from ${tableName}`)}
-                    className="w-full text-left px-2.5 py-1.5 border border-[var(--line)] hover:border-[var(--accent)] bg-[var(--panel-card)] text-[var(--muted)] hover:text-[var(--ink)] text-xs flex items-center justify-between transition-colors font-mono-tech"
-                  >
-                    <span className="flex items-center gap-1.5 truncate">
-                      <Table className="h-3 w-3 text-[var(--accent)]" />
-                      <span className="truncate text-[10px]">{tableName}</span>
-                    </span>
-                    <span className="text-[9px] text-[var(--muted-dim)] border border-[var(--line)] px-1 py-0.2">
-                      {info.row_count > 1000 ? `${(info.row_count / 1000).toFixed(0)}k` : info.row_count}
-                    </span>
-                  </button>
-                ))}
+                {Object.entries(schema.tables).map(([tableName, info]: [string, TableInfo]) => {
+                  const isOpen = !!expandedTables[tableName];
+                  return (
+                    <div key={tableName} className="border border-[var(--line)] bg-[var(--panel-card)]">
+                      <div className="flex items-center justify-between">
+                        <button
+                          type="button"
+                          onClick={() => toggleTableSchema(tableName)}
+                          aria-expanded={isOpen}
+                          aria-label={`Toggle columns for ${tableName}`}
+                          className="p-1.5 text-[var(--muted-dim)] hover:text-[var(--accent)] transition-colors flex-shrink-0"
+                        >
+                          {isOpen ? <ChevronDown className="h-3 w-3 text-[var(--accent)]" /> : <ChevronRight className="h-3 w-3" />}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onSelectQuery(`Inspect top 10 records from ${tableName}`)}
+                          className="flex-1 min-w-0 text-left pr-2 py-1.5 text-[var(--muted)] hover:text-[var(--ink)] text-xs flex items-center justify-between gap-1.5 transition-colors font-mono-tech"
+                          title={`Inspect ${tableName}`}
+                        >
+                          <span className="flex items-center gap-1.5 truncate">
+                            <Table className="h-3 w-3 text-[var(--accent)] flex-shrink-0" />
+                            <span className="truncate text-[10px]">{tableName}</span>
+                          </span>
+                          <span className="text-[9px] tabular-nums text-[var(--muted-dim)] border border-[var(--line)] px-1 flex-shrink-0">
+                            {info.row_count >= 1000 ? `${(info.row_count / 1000).toFixed(1)}k` : info.row_count}
+                          </span>
+                        </button>
+                      </div>
+                      {isOpen && info.columns && (
+                        <div className="border-t border-[var(--line-subtle)] bg-[var(--paper)] px-2.5 py-1.5 space-y-1 max-h-36 overflow-y-auto">
+                          {info.columns.map((col) => (
+                            <div key={col.name} className="flex items-center justify-between gap-2 font-mono-tech text-[9px]">
+                              <span className="text-[var(--ink)] truncate">{col.name}</span>
+                              <span className="text-[var(--muted-dim)] uppercase flex-shrink-0">{col.type.split('(')[0]}</span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
             )}
           </div>
@@ -255,8 +287,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
         <div className="flex items-center justify-between text-[10px] font-mono-tech uppercase tracking-wider px-1">
           <span className="text-[var(--muted)]">Engine</span>
           <span className="flex items-center gap-1.5 text-[var(--ink)] font-semibold">
-            <span className={`h-1.5 w-1.5 rounded-full ${health?.status === 'healthy' ? 'bg-[var(--accent)] animate-pulse' : 'bg-[var(--gold)]'}`}></span>
-            <span>{health?.status === 'healthy' ? 'DuckDB Active' : 'DuckDB Local'}</span>
+            <span className={`h-1.5 w-1.5 rounded-full ${health?.status === 'healthy' ? 'bg-[var(--accent)] neon-dot animate-pulse' : 'bg-[var(--gold)]'}`}></span>
+            <span>
+              {health?.status === 'healthy'
+                ? `DuckDB · ${health.storage_mode === 'disk' ? 'Disk' : 'Memory'}`
+                : 'Offline'}
+            </span>
           </span>
         </div>
 

@@ -25,6 +25,7 @@ import {
   TrendingUp
 } from 'lucide-react';
 import type { PinnedDashboardCard } from '../types';
+import { CHART_PALETTE as PALETTE } from '../utils';
 
 interface DashboardGridProps {
   cards: PinnedDashboardCard[];
@@ -34,8 +35,6 @@ interface DashboardGridProps {
   onSwitchToWorkbench: () => void;
   activeTemplate?: string;
 }
-
-const PALETTE = ['#38bdf8', '#818cf8', '#34d399', '#fbbf24', '#f43f5e', '#a78bfa'];
 
 const compactNumberFmt = new Intl.NumberFormat('en-US', {
   notation: 'compact',

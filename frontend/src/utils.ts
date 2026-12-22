@@ -1,3 +1,5 @@
+export const CHART_PALETTE = ['#38bdf8', '#818cf8', '#34d399', '#fbbf24', '#f43f5e', '#a78bfa'];
+
 export function downloadCsv(columns: string[], rows: Record<string, any>[], filenamePrefix = 'omniquery_studio'): void {
   if (!rows.length || !columns.length) return;
   const header = columns.join(',');

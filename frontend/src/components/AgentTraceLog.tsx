@@ -27,13 +27,29 @@ export const AgentTraceLog: React.FC<AgentTraceLogProps> = ({ steps, isStreaming
     }
   };
 
+  const pipelineStages = [
+    { key: 'schema_introspection', label: 'Introspect' },
+    { key: 'sql_planning', label: 'Plan' },
+    { key: 'execution', label: 'Execute' },
+    { key: 'visualization_synthesis', label: 'Visualize' },
+  ];
+
+  const getStageState = (key: string): 'done' | 'active' | 'retry' | 'pending' => {
+    if (key === 'execution' && steps.some(s => s.step === 'self_healing' && s.status === 'retry') && !steps.some(s => s.step === 'execution' && s.status === 'completed')) {
+      return 'retry';
+    }
+    const matching = [...steps].reverse().find(s => s.step === key);
+    if (!matching) return 'pending';
+    if (matching.status === 'completed') return 'done';
+    return 'active';
+  };
+
   return (
     <div className="border border-[var(--line)] bg-[var(--panel)] overflow-hidden mb-5 text-xs transition-all">
       
-      {/* Header Bar / Witness Receipt */}
       <button
         onClick={() => setIsExpanded(!isExpanded)}
-        className="w-full px-4 py-3 bg-[var(--panel-card)] flex items-center justify-between text-left hover:bg-[var(--panel-input)] transition-colors border-b border-transparent hover:border-[var(--line)]"
+        className="w-full px-4 py-3 bg-[var(--panel-card)] flex flex-wrap items-center justify-between gap-2 text-left hover:bg-[var(--panel-input)] transition-colors border-b border-transparent hover:border-[var(--line)]"
         aria-expanded={isExpanded}
         aria-label="Toggle agent reasoning trace"
       >
@@ -42,15 +58,15 @@ export const AgentTraceLog: React.FC<AgentTraceLogProps> = ({ steps, isStreaming
             {isExpanded ? '[-]' : '[+]'}
           </span>
           <span className="font-semibold text-[var(--ink)]">Pipeline Telemetry Receipt</span>
-          <span className="text-[var(--muted-dim)]">
+          <span className="text-[var(--muted-dim)] tabular-nums">
             ({steps.length} {steps.length === 1 ? 'stage' : 'stages'})
           </span>
         </div>
 
         <div className="flex items-center gap-2">
           {isStreaming ? (
-            <span className="flex items-center gap-2 text-[var(--accent)] font-mono-tech text-[10px] uppercase tracking-wider px-2 py-0.5 border border-[var(--accent)]/30 bg-[var(--accent-muted)]">
-              <span className="h-1.5 w-1.5 rounded-full bg-[var(--accent)] animate-signal flex-shrink-0" />
+            <span className="flex items-center gap-2 text-[var(--accent)] font-mono-tech text-[10px] uppercase tracking-wider px-2 py-0.5 border border-[var(--accent-border)] bg-[var(--accent-muted)]">
+              <span className="h-1.5 w-1.5 rounded-full bg-[var(--accent)] animate-signal neon-dot flex-shrink-0" />
               <span className="truncate max-w-[240px]">{steps[steps.length - 1]?.message || "Analyzing DuckDB..."}</span>
             </span>
           ) : (
@@ -61,6 +77,40 @@ export const AgentTraceLog: React.FC<AgentTraceLogProps> = ({ steps, isStreaming
           )}
         </div>
       </button>
+
+      <div className="px-4 py-2 border-t border-[var(--line-subtle)] bg-[var(--panel)] grid grid-cols-4 gap-1.5">
+        {pipelineStages.map((stage, i) => {
+          const st = getStageState(stage.key);
+          return (
+            <div key={stage.key} className="space-y-1">
+              <div
+                className={`h-[2px] w-full transition-all ${
+                  st === 'done'
+                    ? 'bg-[var(--success)]'
+                    : st === 'retry'
+                    ? 'bg-[var(--coral)] animate-pulse'
+                    : st === 'active'
+                    ? 'bg-[var(--accent)] neon-dot animate-pulse'
+                    : 'bg-[var(--line)]'
+                }`}
+              />
+              <div className="flex items-center justify-between font-mono-tech text-[9px] uppercase tracking-wider">
+                <span className={
+                  st === 'done'
+                    ? 'text-[var(--ink)]'
+                    : st === 'retry'
+                    ? 'text-[var(--coral)]'
+                    : st === 'active'
+                    ? 'text-[var(--accent)]'
+                    : 'text-[var(--muted-dim)]'
+                }>
+                  0{i + 1} {stage.label}
+                </span>
+              </div>
+            </div>
+          );
+        })}
+      </div>
 
       {/* Expanded Log Body */}
       {isExpanded && (

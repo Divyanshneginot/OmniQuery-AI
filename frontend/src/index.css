@@ -1,4 +1,3 @@
-@import "https://fonts.googleapis.com/css2?family=DM+Mono:ital,wght@0,300;0,400;0,500;1,400&family=Manrope:wght@300;400;500;600;700&display=swap";
 @import "tailwindcss";
 
 @custom-variant dark (&:where(.dark, .dark *));
@@ -19,6 +18,8 @@
   --accent-hover: #7dd3fc;
   --accent-muted: rgba(56, 189, 248, 0.12);
   --accent-border: rgba(56, 189, 248, 0.35);
+  --accent-glow: 0 0 18px rgba(56, 189, 248, 0.22);
+  --grid-line: rgba(56, 189, 248, 0.045);
   --coral: #f43f5e;
   --coral-muted: rgba(244, 63, 94, 0.15);
   --periwinkle: #818cf8;
@@ -44,6 +45,8 @@ html.light {
   --accent-hover: #0369a1;
   --accent-muted: rgba(2, 132, 199, 0.10);
   --accent-border: rgba(2, 132, 199, 0.30);
+  --accent-glow: 0 0 14px rgba(2, 132, 199, 0.14);
+  --grid-line: rgba(2, 132, 199, 0.05);
   --coral: #e11d48;
   --coral-muted: rgba(225, 29, 72, 0.12);
   --periwinkle: #4f46e5;
@@ -100,6 +103,22 @@ html.light {
 
 .font-mono-tech {
   font-family: 'DM Mono', monospace;
+}
+
+.neon-focus:focus-within {
+  border-color: var(--accent);
+  box-shadow: var(--accent-glow);
+}
+
+.neon-dot {
+  box-shadow: 0 0 8px var(--accent);
+}
+
+.telemetry-grid {
+  background-image:
+    linear-gradient(to right, var(--grid-line) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--grid-line) 1px, transparent 1px);
+  background-size: 40px 40px;
 }
 
 /* Clean, hairline scrollbars */

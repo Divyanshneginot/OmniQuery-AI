@@ -32,7 +32,7 @@ import {
 } from 'lucide-react';
 import type { QueryResultPayload } from '../types';
 import { SemanticSearchWidget } from './SemanticSearchWidget';
-import { downloadCsv } from '../utils';
+import { downloadCsv, CHART_PALETTE as PALETTE } from '../utils';
 
 interface ResultsWorkbenchProps {
   payload: QueryResultPayload;
@@ -43,8 +43,6 @@ interface ResultsWorkbenchProps {
   onPinCard?: (payload: QueryResultPayload) => void;
   isPinned?: boolean;
 }
-
-const PALETTE = ['#38bdf8', '#818cf8', '#34d399', '#fbbf24', '#f43f5e', '#a78bfa'];
 
 const currencyFmt = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', notation: 'compact', maximumFractionDigits: 2 });
 const compactFmt = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 2 });
@@ -741,7 +739,7 @@ export const ResultsWorkbench: React.FC<ResultsWorkbenchProps> = ({
                             ? (Number.isInteger(val) ? val.toLocaleString() : val.toLocaleString(undefined, { maximumFractionDigits: 2 }))
                             : String(val ?? '');
                           return (
-                            <td key={col} className="px-4 py-2 truncate max-w-[200px] group-hover:text-[var(--accent)] transition-colors">
+                            <td key={col} className="px-4 py-2 truncate max-w-[200px] tabular-nums group-hover:text-[var(--accent)] transition-colors">
                               {formatted}
                             </td>
                           );
@@ -786,6 +784,13 @@ export const ResultsWorkbench: React.FC<ResultsWorkbenchProps> = ({
       </div>
 
       {/* 4. DuckDB SQL Drawer (Core Formula) */}
+      {payload.truncated && (
+        <div className="px-4 py-2.5 border border-[var(--gold)]/40 bg-[var(--gold-muted)] text-[var(--gold)] font-mono-tech text-[10px] uppercase tracking-wider flex items-center justify-between gap-2">
+          <span>Result set capped at 500 rows to protect memory.</span>
+          <span className="tabular-nums">Add LIMIT or filter to refine</span>
+        </div>
+      )}
+
       <div className="border border-[var(--line)] bg-[var(--panel)]">
         <button
           onClick={() => setIsSqlExpanded(!isSqlExpanded)}

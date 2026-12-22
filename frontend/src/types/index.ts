@@ -31,6 +31,7 @@ export interface QueryResultPayload {
   total_pipeline_latency_ms: number;
   rows_scanned: number;
   total_rows: number;
+  truncated?: boolean;
   columns: string[];
   rows: Record<string, any>[];
   chart_spec: ChartConfig;
@@ -40,12 +41,17 @@ export interface QueryResultPayload {
 export interface HealthResponse {
   status: string;
   service: string;
+  version?: string;
   database_mode: string;
+  storage_mode?: 'memory' | 'disk';
+  db_file?: string;
   is_cloud_clickhouse?: boolean;
   active_template?: string;
   available_templates?: string[];
   gemini_active: boolean;
+  llm_configured?: boolean;
   model: string;
+  allowed_models?: string[];
 }
 
 export interface TableInfo {
